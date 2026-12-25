@@ -1,0 +1,39 @@
+name: reel-studio
+services:
+  postgres:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${ADMIN_PASS:?}
+      STUDIO_PASS: ${STUDIO_PASS:?}
+      TEMPORAL_PASS: ${TEMPORAL_PASS:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports: ["127.0.0.1:16432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  temporal:
+    image: temporalio/auto-setup:1.29.1
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_PASS:?}
+      POSTGRES_SEEDS: postgres
+      SKIP_DB_CREATE: "true"
+      DEFAULT_NAMESPACE: studio
+      DEFAULT_NAMESPACE_RETENTION: 168h
+      LOG_LEVEL: warn
+    ports: ["127.0.0.1:17233:7233"]
+  console:
+    profiles: ["ui"]
+    image: temporalio/ui:2.26.2
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports: ["127.0.0.1:18233:8080"]
+volumes:
+  pgdata: {}

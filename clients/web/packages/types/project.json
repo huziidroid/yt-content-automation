@@ -1,0 +1,5 @@
+{
+  "name": "types",
+  "projectType": "library",
+  "sourceRoot": "packages/types/src"
+}

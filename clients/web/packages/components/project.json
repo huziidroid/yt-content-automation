@@ -1,0 +1,5 @@
+{
+  "name": "components",
+  "projectType": "library",
+  "sourceRoot": "packages/components/src"
+}

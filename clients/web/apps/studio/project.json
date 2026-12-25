@@ -1,0 +1,9 @@
+{
+  "name": "studio",
+  "projectType": "application",
+  "sourceRoot": "apps/studio/src",
+  "targets": {
+    "build": { "command": "pnpm build" },
+    "dev": { "command": "pnpm dev" }
+  }
+}

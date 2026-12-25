@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "noEmit": true,
+    "paths": {
+      "@studio/*": ["./packages/*/src"],
+      "@studio/ui/*": ["./packages/ui/src/*"],
+      "@studio/utils/*": ["./packages/utils/src/*"],
+      "@studio/components/*": ["./packages/components/src/*"]
+    }
+  },
+  "include": ["apps", "packages", "vite.config.ts"]
+}

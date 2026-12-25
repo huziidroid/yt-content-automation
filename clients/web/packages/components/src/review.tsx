@@ -1,0 +1,836 @@
+import { Published } from "./analytics";
+import { useEffect } from "react";
+import { Button as Action } from "@studio/ui/shadcn/button";
+import { Input } from "@studio/ui/shadcn/input";
+import { Disclosure } from "@studio/ui";
+import { ToggleGroup, ToggleGroupItem } from "@studio/ui/shadcn/toggle-group";
+import { Badge } from "@studio/ui/shadcn/badge";
+import { Performance } from "./performance";
+import { readSrt } from "@studio/utils/subtitles";
+import { ProviderTools } from "./providers";
+import { Cuts } from "./cuts";
+import { Select } from "@studio/ui/select";
+import { useLocation, Link, useParams, useNavigate } from "react-router";
+import { useState, useRef } from "react";
+import {
+  Play,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  Scissors,
+  AudioLines,
+  Check,
+  X,
+  PenLine,
+} from "lucide-react";
+import { useData, useStatus, send, act, notify } from "@studio/core";
+import {
+  Title,
+  Empty,
+  Modal,
+  Button,
+  Loading,
+  Pending,
+  Problem,
+} from "@studio/ui";
+import { clock, active, media } from "@studio/utils";
+import type { Detail, Draft } from "@studio/types";
+import {
+  Import,
+  Watch,
+  DeleteProject,
+  useOptions,
+  OptionsForm,
+  musicOptions,
+} from "./source";
+import { JobRow, languages } from "./system";
+
+export function Review() {
+  const { id } = useParams();
+  const defaults = useOptions();
+  const route = useLocation();
+
+  const { data: p, error, refetch } = useData<Detail>("/projects/" + id);
+  const [showCuts, setShowCuts] = useState(location.hash.startsWith("#clip="));
+  const [attaching, setAttaching] = useState(false);
+  const [watching, watch] = useState(false),
+    [deleting, del] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [filter, setFilter] = useState("all"),
+    [sort, setSort] = useState("editorial");
+  const [previous, selectRun] = useState("");
+  const [configOpen, setConfigOpen] = useState<boolean | null>(null);
+  const original = useRef<HTMLVideoElement>(null);
+  const channel = useData<{ name?: string }>("/analytics");
+  useEffect(() => {
+    if (configOpen === false) original.current?.pause();
+  }, [configOpen]);
+  if (error) return <Problem message="Project unavailable." retry={refetch} />;
+  if (!p) return <Loading />;
+  const latest =
+    p.jobs.find((j) => j.kind === "clip" && j.state === "done")?.id ??
+    p.drafts[0]?.job;
+  const options = {
+    ...defaults,
+    ...(route.state?.options || {}),
+    ...p.generation?.options,
+  };
+  const runs = [
+    ...new Set([...(latest ? [latest] : []), ...p.drafts.map((d) => d.job)]),
+  ];
+  const selected = runs.includes(previous) ? previous : latest;
+  const run = p.drafts.filter((d) => d.job === selected);
+  const skipped = p.jobs.find((j) => j.id === selected)?.result?.skipped;
+  const recommendations =
+    p.jobs
+      .flatMap((j) => (j.result?.ranking ? [j.result.ranking] : []))
+      .find((rows) => rows.some((r) => run.some((d) => d.id === r.id))) || [];
+  const order = (id: string) =>
+    recommendations.findIndex((row) => row.id === id) + 1 || 100;
+  const drafts = run
+    .filter((d) => filter === "all" || filter === d.decision)
+    .sort((a, b) =>
+      sort === "gemini"
+        ? order(a.id) - order(b.id)
+        : sort === "editorial" && a.info.editorialOrder && b.info.editorialOrder
+          ? a.info.editorialOrder - b.info.editorialOrder
+          : sort === "score" || sort === "editorial"
+            ? b.info.score - a.info.score
+            : a.info.start - b.info.start,
+    );
+  const generating = p.jobs.some((j) => j.kind === "clip" && active(j.state));
+  function solo(current: HTMLVideoElement) {
+    document.querySelectorAll("video").forEach((v) => {
+      if (v !== current && !v.paused) v.pause();
+    });
+  }
+  function context(d: Draft, at = Math.max(0, d.info.start - 4)) {
+    if (original.current) {
+      setConfigOpen(true);
+      original.current.currentTime = at;
+      requestAnimationFrame(() =>
+        original.current?.scrollIntoView({ block: "center" }),
+      );
+      void original.current
+        .play()
+        .catch(() => notify("Playback interrupted. Press play to retry."));
+    }
+  }
+  return (
+    <>
+      <Link to="/projects" className="textlink review-back">
+        <ChevronLeft size={15} />
+        My projects
+      </Link>
+      <Title
+        text={p.title}
+        sub={
+          p.origin?.info.creator ||
+          (p.filename !== p.title ? p.filename : undefined)
+        }
+      >
+        <div className="row actions">
+          <Button onClick={() => del(true)} className="destructive">
+            Delete project
+          </Button>
+          <Button onClick={() => setEditing(true)}>
+            <SlidersHorizontal size={16} />
+            Project details
+          </Button>
+        </div>
+      </Title>
+      {deleting && <DeleteProject p={p} close={() => del(false)} />}
+      {watching && p.origin && (
+        <Watch video={p.origin.info} close={() => watch(false)} />
+      )}
+      {editing && <ProjectDetails p={p} close={() => setEditing(false)} />}
+      {p.origin && (
+        <div className="panel row source-banner">
+          {(p.media?.cover || p.origin.info.image) && (
+            <img
+              alt=""
+              referrerPolicy="no-referrer"
+              src={p.media?.cover ? media(p.media.cover) : p.origin.info.image}
+            />
+          )}
+          <div>
+            {p.origin.info.music || (p.media && !p.media.audio) ? (
+              <span className="tag">Video only · No audio</span>
+            ) : (
+              <Action
+                variant="ghost"
+                className="textlink"
+                onClick={() => watch(true)}
+              >
+                Play original
+              </Action>
+            )}
+            <p>
+              {p.origin.info.creator}{" "}
+              {p.origin.info.duration
+                ? " · " + clock(p.origin.info.duration)
+                : ""}{" "}
+              · {p.rights}
+            </p>
+            {p.asset && p.rights === "Personal review" && (
+              <Action
+                variant="ghost"
+                className="textlink"
+                onClick={() => setEditing(true)}
+              >
+                Confirm permission before export →
+              </Action>
+            )}
+          </div>
+          {p.origin.url.startsWith("https://www.youtube.com/watch?") && (
+            <Performance source={p.origin.id} />
+          )}
+        </div>
+      )}
+      {p.origin && !p.asset && !p.jobs.some((j) => active(j.state)) && (
+        <div className="panel row spread">
+          <div>
+            <h3>Generate clips from this video</h3>
+            <p>
+              Downloads this video to your Mac for automatic editing. Only use
+              footage you have permission to download and edit.
+            </p>
+          </div>
+          <Button
+            $primary
+            disabled={attaching}
+            onClick={() =>
+              act(async () => {
+                setAttaching(true);
+                try {
+                  await send(
+                    "/projects/" + p.id + "/clip?key=" + crypto.randomUUID(),
+                    p.origin?.info.music ? musicOptions(options) : options,
+                  );
+                } finally {
+                  setAttaching(false);
+                }
+              })
+            }
+          >
+            <Scissors size={16} />
+            {attaching ? "Starting…" : "Get clips"}
+          </Button>
+        </div>
+      )}
+      {p.cuts?.length ? (
+        <Disclosure
+          className="run-config"
+          open={showCuts}
+          onOpenChange={setShowCuts}
+          title={<>Saved player bookmarks</>}
+        >
+          {showCuts && <Cuts key={p.id} p={p} />}
+        </Disclosure>
+      ) : null}
+      {!p.media &&
+        !p.origin &&
+        !p.jobs.some((j) => j.kind === "download" || active(j.state)) && (
+          <Import pid={id} />
+        )}
+      {p.generation && (
+        <div className="run-summary">
+          <b>
+            {generating
+              ? "Generating"
+              : p.generation.state === "cancelled"
+                ? "Cancelled settings"
+                : p.generation.state === "failed"
+                  ? "Last attempt"
+                  : "Last settings"}
+          </b>
+          <span>
+            {options.genre} · Up to {options.limit} clips · ~{options.length}s ·{" "}
+            {options.ratio} ·{" "}
+            {options.framing === "blur"
+              ? "Blurred background"
+              : options.framing}
+          </span>
+          <span>
+            {options.language === "auto"
+              ? "Auto-detect" + (p.generation.spoken === "hi" ? " (Hindi)" : "")
+              : options.language === "hi"
+                ? "Hindi"
+                : options.language === "en"
+                  ? "English"
+                  : "Visual only"}{" "}
+            ·{" "}
+            {!options.captions
+              ? "No captions"
+              : options.captionLanguage === "en"
+                ? "English captions"
+                : p.generation.corrected
+                  ? "Imported SRT"
+                  : "Original captions"}
+          </span>
+        </div>
+      )}
+      {p.media?.loopSeconds && (
+        <p className="editor-note">
+          This source repeats about every {p.media.loopSeconds.toFixed(1)}{" "}
+          seconds. New runs use one cycle, so you may get fewer clips. Earlier
+          runs remain available.
+        </p>
+      )}
+      {p.media && (
+        <Disclosure
+          className="run-config"
+          keepMounted
+          open={configOpen ?? (!run.length && !generating)}
+          onOpenChange={setConfigOpen}
+          title={<>Original video & clip settings</>}
+        >
+          <div className="split">
+            <video
+              controls
+              preload="metadata"
+              onPlay={(e) => solo(e.currentTarget)}
+              ref={original}
+              poster={media(p.media.cover)}
+              src={media(p.media.playback)}
+            />
+            <Generate
+              key={p.id}
+              p={p}
+              submitted={() => {
+                original.current?.pause();
+                setConfigOpen(null);
+                selectRun("");
+                setFilter("all");
+                setSort("editorial");
+              }}
+            />
+          </div>
+        </Disclosure>
+      )}
+      {p.jobs
+        .filter(
+          (j) => active(j.state) || (j === p.jobs[0] && j.state !== "done"),
+        )
+        .map((j) => (
+          <JobRow key={j.id} job={j} />
+        ))}
+      {p.media && (
+        <>
+          <div className="row spread section">
+            <h2>
+              Suggested clips{" "}
+              {run.length > 0 && (
+                <Badge variant="secondary">{run.length}</Badge>
+              )}
+            </h2>
+            {runs.length > 1 && (
+              <Select
+                label="Generation"
+                value={selected || ""}
+                items={runs.map((job, i) => {
+                  const created = p.jobs.find((j) => j.id === job)?.created;
+                  return [
+                    job,
+                    (job === latest ? "Latest" : "Earlier " + i) +
+                      (created
+                        ? " · " + new Date(created).toLocaleString()
+                        : ""),
+                  ];
+                })}
+                onChange={(v) => {
+                  selectRun(v === latest ? "" : v);
+                  setFilter("all");
+                  setSort("editorial");
+                }}
+              />
+            )}
+          </div>
+          {!!skipped && (
+            <p>
+              {skipped} moments skipped because there was no English speech
+              translation.
+            </p>
+          )}
+          {run.length > 0 && (
+            <div className="row spread review-tools">
+              <ToggleGroup
+                type="single"
+                aria-label="Clip status"
+                className="segments"
+                value={filter}
+                onValueChange={(v) => v && setFilter(v)}
+              >
+                {[
+                  ["all", "All clips"],
+                  ["keep", "Kept"],
+                  ["reject", "Rejected"],
+                ].map(([k, t]) => (
+                  <ToggleGroupItem key={k} value={k}>
+                    {t} ·{" "}
+                    {k === "all"
+                      ? run.length
+                      : run.filter((d) => d.decision === k).length}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <ExportKept
+                project={p.id}
+                kept={run.filter((d) => d.decision === "keep")}
+              />
+              <Select
+                label="Sort by"
+                items={[
+                  ["editorial", "Editor’s picks"],
+                  ["score", "Highest score"],
+                  ...(recommendations.length
+                    ? [["gemini", "Gemini review"] as [string, string]]
+                    : []),
+                  ["time", "Source order"],
+                ]}
+                value={sort}
+                onChange={setSort}
+              />
+            </div>
+          )}
+          {drafts.length ? (
+            <div className="drafts">
+              {drafts.map((d, i) => (
+                <article className="panel draft" key={d.id}>
+                  <video
+                    controls
+                    preload={i < 3 ? "metadata" : "none"}
+                    poster={i >= 3 ? media(p.media!.cover) : undefined}
+                    aria-label={"Preview " + d.info.title}
+                    onPlay={(e) => solo(e.currentTarget)}
+                    src={media(d.info.preview)}
+                  />
+                  <div>
+                    <div className="row spread">
+                      <strong className="violet">
+                        {clock(d.info.start)} – {clock(d.info.end)}
+                      </strong>
+                      <span
+                        className="tag"
+                        title="Editorial estimate based on speech breaks, opening, ending, motion and length."
+                      >
+                        Score {d.info.score}/100
+                      </span>
+                    </div>
+                    <h3>{d.info.title}</h3>
+                    {d.info.review && (
+                      <Badge
+                        variant="outline"
+                        className="editor-verdict"
+                        data-context={d.info.review.endsWith("check context")}
+                      >
+                        {d.info.review}
+                      </Badge>
+                    )}
+                    <p>{d.info.reason}</p>
+                    <p>{d.info.note}</p>
+                    {channel.data?.name && <Published draft={d} />}
+                    {d.info.speakerWarning && (
+                      <p className="warn">{d.info.speakerWarning}</p>
+                    )}
+                    {d.info.visualWarning && (
+                      <p className="warn">{d.info.visualWarning}</p>
+                    )}
+                    {d.info.observation && (
+                      <p>
+                        <b>Visual estimate</b> · {d.info.observation}
+                      </p>
+                    )}
+                    {!!d.info.story?.alternatives?.length && (
+                      <Link
+                        className="textlink"
+                        to={"edit?draft=" + d.id + "#opening"}
+                      >
+                        Try another opening <ChevronRight size={14} />
+                      </Link>
+                    )}
+                    {d.info.captionLanguage === "en" && (
+                      <Badge variant="secondary">English translation</Badge>
+                    )}
+                    {(d.info.story || d.info.peak != null) && (
+                      <Disclosure
+                        className="editor-note"
+                        title={
+                          <>
+                            {d.info.story?.kind ?? "Visual highlight"} · Why
+                            this moment?
+                          </>
+                        }
+                      >
+                        {d.info.story && (
+                          <>
+                            <p>
+                              <b>{d.info.story.hook}</b> ·{" "}
+                              {d.info.story.opening}
+                            </p>
+                            {d.info.story.comparison?.map((item) => (
+                              <p key={item.start}>
+                                <b>
+                                  {item.start === d.info.story?.recommendedStart
+                                    ? "Recommended"
+                                    : "Opening"}{" "}
+                                  · {clock(item.start)}
+                                </b>{" "}
+                                {item.reason}
+                              </p>
+                            ))}
+                            {d.info.story.alternatives?.map((o) => (
+                              <Button
+                                key={o.start}
+                                onClick={() => context(d, o.start)}
+                                variant="ghost"
+                                className="opening-preview"
+                              >
+                                <Play size={14} /> {clock(o.start)} · {o.text}
+                              </Button>
+                            ))}
+                            {d.info.story.turn &&
+                              d.info.story.turn !== d.info.story.ending && (
+                                <p>
+                                  <b>Turn</b> · {d.info.story.turn}
+                                </p>
+                              )}
+                            <p>
+                              <b>Ending</b> · {d.info.story.ending}
+                            </p>
+                          </>
+                        )}
+                        {!!d.info.subjects?.length && (
+                          <p>In frame · {d.info.subjects.join(", ")}</p>
+                        )}
+                        {d.info.peak != null && (
+                          <Action
+                            variant="ghost"
+                            className="textlink"
+                            onClick={() =>
+                              context(
+                                d,
+                                Math.max(d.info.start, d.info.peak! - 1),
+                              )
+                            }
+                          >
+                            Watch peak activity · {clock(d.info.peak)}
+                          </Action>
+                        )}
+                      </Disclosure>
+                    )}
+                    {!!d.info.cuts?.length && (
+                      <p>
+                        {d.info.cuts.length} pacing cuts · Restore in Edit clip
+                      </p>
+                    )}
+
+                    {recommendations
+                      .filter((r) => r.id === d.id)
+                      .map((r) => (
+                        <div key={d.id} className="editor-note">
+                          <b>
+                            Gemini #{order(d.id)} · {r.headline}
+                          </b>
+                          <p>{r.reason}</p>
+                          {r.caution && <p className="warn">{r.caution}</p>}
+                        </div>
+                      ))}
+                    <Action
+                      variant="ghost"
+                      className="textlink"
+                      onClick={() => context(d)}
+                    >
+                      Watch in context
+                    </Action>
+                    <div className="row actions">
+                      <Link className="new" to={"edit?draft=" + d.id}>
+                        <PenLine size={15} />
+                        Edit clip
+                      </Link>
+                      {["keep", "reject"].map((k) => (
+                        <Action
+                          variant="ghost"
+                          key={k}
+                          aria-pressed={d.decision === k}
+                          title={k === "keep" ? "Keep clip" : "Reject clip"}
+                          aria-label={k}
+                          className={
+                            "iconbtn " + (d.decision === k ? "chosen" : "")
+                          }
+                          onClick={() =>
+                            act(() =>
+                              send(
+                                "/drafts/" +
+                                  d.id +
+                                  "?decision=" +
+                                  (d.decision === k ? "review" : k),
+                                {},
+                                "patch",
+                              ),
+                            )
+                          }
+                        >
+                          {k === "keep" ? <Check /> : <X />}
+                        </Action>
+                      ))}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <Empty>
+              {run.length
+                ? "No clips in this filter."
+                : generating
+                  ? "Finding moments on this Mac…"
+                  : latest
+                    ? "No strong moments found. Adjust the length or select a range manually."
+                    : "Generate clips to see ranked moments here."}
+            </Empty>
+          )}
+          {!!p.revisions.length && (
+            <>
+              <h2 className="section">Edit history</h2>
+              {p.revisions.map((r) => (
+                <Link
+                  className="panel row spread"
+                  key={r.id}
+                  to={
+                    r.draft && r.name.startsWith("As previewed · ")
+                      ? "edit?draft=" + r.draft
+                      : "edit?revision=" + r.id
+                  }
+                >
+                  <span>{r.name}</span>
+                  <span>{new Date(r.created).toLocaleString()}</span>
+                </Link>
+              ))}
+            </>
+          )}
+          <ProviderTools key={p.id} p={p} drafts={run} />
+          {p.jobs.some((j) => j.result?.video) && (
+            <h2 className="section">Exports</h2>
+          )}
+          {p.jobs
+            .filter((j) => j.result?.video)
+            .map((j) => (
+              <JobRow job={j} key={j.id} />
+            ))}
+        </>
+      )}
+    </>
+  );
+}
+function ExportKept({ project, kept }: { project: string; kept: Draft[] }) {
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const navigate = useNavigate();
+  if (!kept.length) return null;
+  async function start() {
+    wait(true);
+    fail("");
+    try {
+      await send("/projects/" + project + "/export-kept", {
+        drafts: kept.map((d) => d.id),
+      });
+      navigate("/queue");
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div>
+      <Button $primary disabled={busy} onClick={start}>
+        {busy ? (
+          <Pending>Queueing…</Pending>
+        ) : (
+          "Export kept previews (" + kept.length + ")"
+        )}
+      </Button>
+      {error && <Problem message={error} />}
+    </div>
+  );
+}
+
+function Generate({ p, submitted }: { p: Detail; submitted: () => void }) {
+  const status = useStatus().data;
+  const defaults = useOptions();
+  const [custom, setCustom] = useState<typeof defaults | null>(null),
+    [busy, wait] = useState(false),
+    [error, fail] = useState("");
+  const subtitleFile = useRef<HTMLInputElement>(null);
+  const [subtitles, setSubtitles] = useState<File | null>(null);
+  const last = { ...defaults, ...p.generation?.options };
+  const choice = custom || (p.origin?.info.music ? musicOptions(last) : last);
+  const options = {
+    ...choice,
+    editorial: !!status?.editorial && choice.editorial,
+    captionLanguage: subtitles ? "source" : choice.captionLanguage,
+  };
+  const running = p.jobs.some((j) => j.kind === "clip" && active(j.state));
+  return (
+    <div className="panel">
+      <h2 className="row">
+        <Scissors />
+        Find moments
+      </h2>
+      {running && (
+        <p className="hint">
+          Changes apply to the next generation. Cancel the current job to
+          restart immediately.
+        </p>
+      )}
+      <OptionsForm value={options} change={setCustom} corrected={!!subtitles} />
+      {p.generation?.corrected && !subtitles && (
+        <p className="hint">
+          The last run used an SRT. Choose it again to reuse those captions.
+        </p>
+      )}
+      {options.language !== "off" && (
+        <div className="row srt-file">
+          <Input
+            ref={subtitleFile}
+            hidden
+            type="file"
+            accept=".srt"
+            onChange={(e) => {
+              setSubtitles(e.target.files?.[0] ?? null);
+              e.target.value = "";
+              fail("");
+            }}
+          />
+          <Button onClick={() => subtitleFile.current?.click()}>
+            {subtitles
+              ? "Replace " + subtitles.name
+              : "Use corrected SRT for clip selection"}
+          </Button>
+          {subtitles && (
+            <Button
+              onClick={() => {
+                setSubtitles(null);
+                fail("");
+              }}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="row actions">
+        <Button
+          $primary
+          disabled={busy || running || !status?.worker || !status.ffmpeg}
+          onClick={async () => {
+            wait(true);
+            fail("");
+            try {
+              const file = options.language === "off" ? null : subtitles;
+              if (file && file.size > 1000000)
+                throw new Error("Choose an SRT smaller than 1 MB.");
+              const corrected = file
+                ? readSrt(await file.text(), p.media!.duration)
+                : [];
+              if (
+                corrected.length > 10000 ||
+                corrected.some((c) => c.text.length > 1024)
+              )
+                throw new Error(
+                  "Use up to 10,000 subtitles of 1,024 characters each.",
+                );
+              await send(
+                "/projects/" + p.id + "/clip?key=" + crypto.randomUUID(),
+                { ...options, corrected },
+              );
+              submitted();
+              setCustom(null);
+            } catch (e) {
+              fail((e as Error).message);
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          {busy || running ? <Pending>Generating…</Pending> : "Generate clips"}
+        </Button>
+        <Link className="textlink" to="edit">
+          Trim manually
+        </Link>
+      </div>
+      {error && <Problem message={error} />}
+      {status && (!status.worker || !status.ffmpeg) && (
+        <Problem message="Start the local worker and check FFmpeg in Models." />
+      )}
+    </div>
+  );
+}
+
+function ProjectDetails({ p, close }: { p: Detail; close: () => void }) {
+  const [title, name] = useState(p.title),
+    [credit, setCredit] = useState(p.credit),
+    [rights, setRights] = useState(p.rights);
+  const navigate = useNavigate();
+  const [busy, wait] = useState(false),
+    [error, fail] = useState("");
+  async function save(archived: boolean) {
+    wait(true);
+    fail("");
+    try {
+      await send(
+        "/projects/" + p.id,
+        { title, credit, rights, archived },
+        "patch",
+      );
+      close();
+      if (archived) navigate("/projects");
+      notify("Project saved");
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <Modal title="Project details" close={close}>
+      <label>
+        Project name
+        <Input
+          maxLength={180}
+          value={title}
+          onChange={(e) => name(e.target.value)}
+        />
+      </label>
+      <label>
+        Attribution
+        <Input value={credit} onChange={(e) => setCredit(e.target.value)} />
+      </label>
+      <Select
+        label="Source permissions"
+        value={rights}
+        items={[
+          "Personal review",
+          "I own this recording",
+          "Licensed for editing",
+          "Public domain",
+        ]}
+        onChange={setRights}
+      />
+      <div className="row spread">
+        <Button disabled={busy} onClick={() => save(!p.archived)}>
+          {p.archived ? "Restore" : "Archive"}
+        </Button>
+        <Button
+          $primary
+          disabled={busy || !title.trim()}
+          onClick={() => save(p.archived)}
+        >
+          {busy ? <Pending>Saving…</Pending> : "Save changes"}
+        </Button>
+      </div>
+      {error && <Problem message={error} />}
+    </Modal>
+  );
+}

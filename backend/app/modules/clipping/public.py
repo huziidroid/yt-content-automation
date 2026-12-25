@@ -1,0 +1,17 @@
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import mapped_column as col
+
+from app.core.db import Base
+
+
+class Draft(Base):
+    __tablename__ = "drafts"
+    project = col(ForeignKey("projects.id"), nullable=False, index=True)
+    job = col(ForeignKey("jobs.id"), nullable=False)
+    info = col(JSONB, nullable=False)
+    views = col(BigInteger)
+    retention = col(Float)
+    youtube_video = col(String(11))
+    analytics_at = col(DateTime(timezone=True))
+    decision = col(String, default="review")
