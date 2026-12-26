@@ -11,7 +11,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.core.db import DATA, Session, now
 from app.core.registry import metadata as metadata
-from app.modules.clipping import channel
+from app.modules.audio.api.v1 import router as audio
+from app.modules.automations.api.v1 import router as automations
+from app.modules.clipping import channel, voices
 from app.modules.editor.api.v1 import router as editor
 from app.modules.explore.api.v1 import router as explore
 from app.modules.explore.youtube import api_key
@@ -20,7 +22,7 @@ from app.modules.projects.api.v1 import router as projects
 from app.modules.providers.api.v1 import router as providers
 from app.modules.reframing.active import WEIGHTS
 from app.modules.runtime.install import MODEL, ready
-from app.modules.runtime.local_models import EDITOR, HINDI, VISION
+from app.modules.runtime.local_models import EDITOR, HINDI, STUDIO_VISION, VISION
 from app.modules.settings.public import Setting
 
 
@@ -41,7 +43,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Reel Studio", lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-for module in (projects, jobs, editor, explore, providers, channel):
+for module in (projects, jobs, editor, explore, providers, channel, audio, voices, automations):
     app.include_router(module.router, prefix="/api/v1")
 
 
@@ -54,6 +56,10 @@ async def guard(request: Request, call_next):
         "http://127.0.0.1:8310",
     }:
         return JSONResponse({"detail": "Local studio only"}, status_code=403)
+    if request.url.path == "/api/v1/sound/upload" and request.method == "POST":
+        size = request.headers.get("content-length", "")
+        if not size.isdecimal() or len(size) > 10 or int(size) > 81 * 1024**2:
+            return JSONResponse({"detail": "Choose an audio file under 80 MB."}, status_code=413)
     response = await call_next(request)
     response.headers["X-Request-ID"] = uuid.uuid4().hex
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -71,6 +77,7 @@ def status():
             editorial=EDITOR.ready(),
             hindi=HINDI.ready(),
             vision=VISION.ready(),
+            studioVision=STUDIO_VISION.ready(),
             speaker=WEIGHTS.is_file(),
             modelPath=str(MODEL),
             storage=str(DATA),

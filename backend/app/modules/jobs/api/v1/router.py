@@ -15,13 +15,8 @@ router = APIRouter(prefix="/jobs", tags=["queue"])
 @router.get("")
 def recent():
     with Session() as db:
-        rows = db.execute(
-            Job.summary(Project.title)
-            .join(Project)
-            .where(Project.deleted_at.is_(None))
-            .order_by(Job.created.desc())
-            .limit(100)
-        )
+        ids = select(Job.id).join(Project).where(Project.deleted_at.is_(None))
+        rows = db.execute(Job.recent(ids, 100, Project.title))
         return [job.brief() | {"title": title} for job, title in rows]
 
 
@@ -68,6 +63,8 @@ def action(jid: str, action: str):
         project = db.get(Project, j.project, with_for_update=True)
         if project.deleted_at:
             raise HTTPException(409, "Restore this project first.")
+        if j.kind == "publish":
+            raise HTTPException(409, "Manage scheduled uploads in Automations.")
         if j.kind == "external":
             from app.modules.providers.public import Operation
 
@@ -83,12 +80,13 @@ def action(jid: str, action: str):
             update(db, j, "cancelled", "Cancelled", j.progress)
             return j.brief()
         if action == "retry" and j.state in ("failed", "cancelled"):
-            if (
-                j.kind == "export"
-                and (project.source or project.link_hash)
-                and project.rights == "Personal review"
-            ):
-                raise HTTPException(409, "Confirm permissions before export.")
+            if j.kind == "export":
+                from app.modules.assets.public import Asset
+                from app.modules.editor.public import Revision
+
+                edit = db.get(Revision, j.params["revision"]).edit
+                if issue := project.export_issue(db.get(Asset, j.params["asset"]), edit):
+                    raise HTTPException(409, issue)
             if j.brief().get("retryable") is False:
                 raise HTTPException(409, j.error)
             kind = j.kind
@@ -106,5 +104,13 @@ def action(jid: str, action: str):
             params = j.params
             if kind == "download" and j.error == LEGACY_DOWNLOAD_ERROR:
                 params = params | {"videoOnly": True}
-            return submit(db, j.project, kind, params, "retry-" + j.id).brief()
+            retry = submit(db, j.project, kind, params, "retry-" + j.id)
+            if kind == "preview":
+                from app.modules.clipping.public import Draft
+
+                draft = db.get(Draft, params["draft"], with_for_update=True)
+                if not draft or draft.info.get("previewJob") not in {j.id, retry.id}:
+                    raise HTTPException(409, "This preview was replaced by a newer edit.")
+                draft.info = draft.info | {"previewJob": retry.id}
+            return retry.brief()
         raise HTTPException(409, "Job status changed. Refresh the queue.")

@@ -1,3 +1,6 @@
+import { UploadClip } from "./upload";
+import { ClipDetails } from "./clip-details";
+import { Switch } from "@studio/ui/shadcn/switch";
 import { Published } from "./analytics";
 import { useEffect } from "react";
 import { Button as Action } from "@studio/ui/shadcn/button";
@@ -13,15 +16,14 @@ import { Select } from "@studio/ui/select";
 import { useLocation, Link, useParams, useNavigate } from "react-router";
 import { useState, useRef } from "react";
 import {
-  Play,
   ChevronLeft,
-  ChevronRight,
   SlidersHorizontal,
   Scissors,
   AudioLines,
   Check,
   X,
   PenLine,
+  Play,
 } from "lucide-react";
 import { useData, useStatus, send, act, notify } from "@studio/core";
 import {
@@ -41,17 +43,80 @@ import {
   DeleteProject,
   useOptions,
   OptionsForm,
+  visionAvailable,
+  ClipSettings,
   musicOptions,
 } from "./source";
 import { JobRow, languages } from "./system";
 
+function solo(current: HTMLVideoElement) {
+  document.querySelectorAll("video").forEach((v) => {
+    if (v !== current && !v.paused) v.pause();
+  });
+}
+
+function ClipPreview({
+  info,
+  fallback,
+}: {
+  info: Draft["info"];
+  fallback?: string;
+}) {
+  const player = useRef<HTMLVideoElement>(null);
+  const [started, setStarted] = useState(false);
+  const poster = info.poster || fallback;
+  const showCover = !!info.poster && !started;
+  return (
+    <figure className="clip-preview">
+      <video
+        ref={player}
+        controls={!showCover}
+        playsInline
+        preload={poster ? "none" : "metadata"}
+        poster={poster ? media(poster) : undefined}
+        aria-label={"Preview " + info.title}
+        onPlay={(event) => {
+          setStarted(true);
+          solo(event.currentTarget);
+        }}
+        src={media(info.preview)}
+      />
+      {showCover && (
+        <Action
+          variant="ghost"
+          aria-label={"Play clip · " + info.title}
+          onClick={async () => {
+            const video = player.current;
+            if (!video) return;
+            try {
+              await video.play();
+              video.focus();
+            } catch (error) {
+              if (error instanceof DOMException && error.name === "AbortError")
+                return;
+              setStarted(false);
+              notify(
+                "Couldn’t play this preview. Check that the video is still available.",
+              );
+            }
+          }}
+        >
+          <Play fill="currentColor" />
+        </Action>
+      )}
+    </figure>
+  );
+}
+
 export function Review() {
   const { id } = useParams();
+  const navigateTo = useNavigate();
   const defaults = useOptions();
   const route = useLocation();
 
   const { data: p, error, refetch } = useData<Detail>("/projects/" + id);
   const [showCuts, setShowCuts] = useState(location.hash.startsWith("#clip="));
+  const [configure, setConfigure] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [watching, watch] = useState(false),
     [deleting, del] = useState(false);
@@ -99,18 +164,14 @@ export function Review() {
             : a.info.start - b.info.start,
     );
   const generating = p.jobs.some((j) => j.kind === "clip" && active(j.state));
-  function solo(current: HTMLVideoElement) {
-    document.querySelectorAll("video").forEach((v) => {
-      if (v !== current && !v.paused) v.pause();
-    });
-  }
   function context(d: Draft, at = Math.max(0, d.info.start - 4)) {
     if (original.current) {
       setConfigOpen(true);
       original.current.currentTime = at;
-      requestAnimationFrame(() =>
-        original.current?.scrollIntoView({ block: "center" }),
-      );
+      requestAnimationFrame(() => {
+        original.current?.focus({ preventScroll: true });
+        original.current?.scrollIntoView({ block: "center" });
+      });
       void original.current
         .play()
         .catch(() => notify("Playback interrupted. Press play to retry."));
@@ -139,6 +200,46 @@ export function Review() {
           </Button>
         </div>
       </Title>
+      {p.media && (!p.media.audio || p.media.sound === "silent") && (
+        <div className="panel row spread">
+          <div>
+            <h3>
+              {p.media.audio ? "Silent audio track" : "No original sound"}
+            </h3>
+            <p>
+              Open Edit clip → Sound &amp; voiceover to add music or narration.
+            </p>
+            {p.canRecover && (
+              <p>
+                Check the original link and regenerate in a separate project.
+                Existing edits stay here.
+              </p>
+            )}
+          </div>
+          {p.canRecover && (
+            <Action
+              disabled={attaching}
+              variant="outline"
+              onClick={() =>
+                act(async () => {
+                  setAttaching(true);
+                  try {
+                    const next = await send<{ project: string }>(
+                      "/projects/" + p.id + "/restore-audio",
+                    );
+                    navigateTo("/projects/" + next.project);
+                  } finally {
+                    setAttaching(false);
+                  }
+                })
+              }
+            >
+              <AudioLines size={16} />
+              {attaching ? "Checking…" : "Restore audio"}
+            </Action>
+          )}
+        </div>
+      )}
       {deleting && <DeleteProject p={p} close={() => del(false)} />}
       {watching && p.origin && (
         <Watch video={p.origin.info} close={() => watch(false)} />
@@ -172,15 +273,17 @@ export function Review() {
                 : ""}{" "}
               · {p.rights}
             </p>
-            {p.asset && p.rights === "Personal review" && (
-              <Action
-                variant="ghost"
-                className="textlink"
-                onClick={() => setEditing(true)}
-              >
-                Confirm permission before export →
-              </Action>
-            )}
+            {p.asset &&
+              (p.rights === "Personal review" ||
+                (p.linked && p.media?.audio && !p.audio_cleared)) && (
+                <Action
+                  variant="ghost"
+                  className="textlink"
+                  onClick={() => setEditing(true)}
+                >
+                  Confirm permission before export →
+                </Action>
+              )}
           </div>
           {p.origin.url.startsWith("https://www.youtube.com/watch?") && (
             <Performance source={p.origin.id} />
@@ -196,26 +299,23 @@ export function Review() {
               footage you have permission to download and edit.
             </p>
           </div>
-          <Button
-            $primary
-            disabled={attaching}
-            onClick={() =>
-              act(async () => {
-                setAttaching(true);
-                try {
-                  await send(
-                    "/projects/" + p.id + "/clip?key=" + crypto.randomUUID(),
-                    p.origin?.info.music ? musicOptions(options) : options,
-                  );
-                } finally {
-                  setAttaching(false);
-                }
-              })
-            }
-          >
-            <Scissors size={16} />
-            {attaching ? "Starting…" : "Get clips"}
+          <Button $primary onClick={() => setConfigure(true)}>
+            <Scissors size={16} /> Get clips
           </Button>
+          {configure && (
+            <ClipSettings
+              initial={options}
+              source={p.title}
+              silent={!!p.origin.info.music}
+              close={() => setConfigure(false)}
+              confirm={async (next) => {
+                await send(
+                  "/projects/" + p.id + "/clip?key=" + crypto.randomUUID(),
+                  next,
+                );
+              }}
+            />
+          )}
         </div>
       )}
       {p.cuts?.length ? (
@@ -245,8 +345,8 @@ export function Review() {
                   : "Last settings"}
           </b>
           <span>
-            {options.genre} · Up to {options.limit} clips · ~{options.length}s ·{" "}
-            {options.ratio} ·{" "}
+            {options.genre} · {options.quality} · Up to {options.limit} clips ·
+            ~{options.length}s · {options.ratio} ·{" "}
             {options.framing === "blur"
               ? "Blurred background"
               : options.framing}
@@ -264,9 +364,11 @@ export function Review() {
               ? "No captions"
               : options.captionLanguage === "en"
                 ? "English captions"
-                : p.generation.corrected
-                  ? "Imported SRT"
-                  : "Original captions"}
+                : options.captionLanguage === "roman"
+                  ? "Roman Hindi"
+                  : p.generation.corrected
+                    ? "Imported SRT"
+                    : "Original captions"}
           </span>
         </div>
       )}
@@ -348,8 +450,9 @@ export function Review() {
           </div>
           {!!skipped && (
             <p>
-              {skipped} moments skipped because there was no English speech
-              translation.
+              Skipped {skipped} {skipped === 1 ? "moment" : "moments"} with
+              missing translations or failed preview checks. Try a continuous
+              cut with original captions.
             </p>
           )}
           {run.length > 0 && (
@@ -397,14 +500,24 @@ export function Review() {
             <div className="drafts">
               {drafts.map((d, i) => (
                 <article className="panel draft" key={d.id}>
-                  <video
-                    controls
-                    preload={i < 3 ? "metadata" : "none"}
-                    poster={i >= 3 ? media(p.media!.cover) : undefined}
-                    aria-label={"Preview " + d.info.title}
-                    onPlay={(e) => solo(e.currentTarget)}
-                    src={media(d.info.preview)}
-                  />
+                  {d.info.previewJob ? (
+                    p.jobs.some(
+                      (j) => j.id === d.info.previewJob && active(j.state),
+                    ) ? (
+                      <Pending>Updating clip preview…</Pending>
+                    ) : (
+                      <p role="alert">
+                        Edit saved. Preview unavailable.{" "}
+                        <Link to="/settings/queue">Check the queue</Link>
+                      </p>
+                    )
+                  ) : (
+                    <ClipPreview
+                      key={d.info.preview}
+                      info={d.info}
+                      fallback={i >= 3 ? p.media!.cover : undefined}
+                    />
+                  )}
                   <div>
                     <div className="row spread">
                       <strong className="violet">
@@ -418,136 +531,27 @@ export function Review() {
                       </span>
                     </div>
                     <h3>{d.info.title}</h3>
-                    {d.info.review && (
-                      <Badge
-                        variant="outline"
-                        className="editor-verdict"
-                        data-context={d.info.review.endsWith("check context")}
-                      >
-                        {d.info.review}
-                      </Badge>
+                    {d.info.revision && (
+                      <Badge variant="secondary">Edited</Badge>
                     )}
-                    <p>{d.info.reason}</p>
-                    <p>{d.info.note}</p>
+                    {!d.info.previewJob && (
+                      <ClipDetails
+                        key={d.info.preview}
+                        draft={d}
+                        onWatch={(at) => context(d, at)}
+                        recommendation={recommendations.find(
+                          (r) => r.id === d.id,
+                        )}
+                        rank={order(d.id)}
+                      />
+                    )}
                     {channel.data?.name && <Published draft={d} />}
-                    {d.info.speakerWarning && (
-                      <p className="warn">{d.info.speakerWarning}</p>
-                    )}
-                    {d.info.visualWarning && (
-                      <p className="warn">{d.info.visualWarning}</p>
-                    )}
-                    {d.info.observation && (
-                      <p>
-                        <b>Visual estimate</b> · {d.info.observation}
-                      </p>
-                    )}
-                    {!!d.info.story?.alternatives?.length && (
-                      <Link
-                        className="textlink"
-                        to={"edit?draft=" + d.id + "#opening"}
-                      >
-                        Try another opening <ChevronRight size={14} />
-                      </Link>
-                    )}
-                    {d.info.captionLanguage === "en" && (
-                      <Badge variant="secondary">English translation</Badge>
-                    )}
-                    {(d.info.story || d.info.peak != null) && (
-                      <Disclosure
-                        className="editor-note"
-                        title={
-                          <>
-                            {d.info.story?.kind ?? "Visual highlight"} · Why
-                            this moment?
-                          </>
-                        }
-                      >
-                        {d.info.story && (
-                          <>
-                            <p>
-                              <b>{d.info.story.hook}</b> ·{" "}
-                              {d.info.story.opening}
-                            </p>
-                            {d.info.story.comparison?.map((item) => (
-                              <p key={item.start}>
-                                <b>
-                                  {item.start === d.info.story?.recommendedStart
-                                    ? "Recommended"
-                                    : "Opening"}{" "}
-                                  · {clock(item.start)}
-                                </b>{" "}
-                                {item.reason}
-                              </p>
-                            ))}
-                            {d.info.story.alternatives?.map((o) => (
-                              <Button
-                                key={o.start}
-                                onClick={() => context(d, o.start)}
-                                variant="ghost"
-                                className="opening-preview"
-                              >
-                                <Play size={14} /> {clock(o.start)} · {o.text}
-                              </Button>
-                            ))}
-                            {d.info.story.turn &&
-                              d.info.story.turn !== d.info.story.ending && (
-                                <p>
-                                  <b>Turn</b> · {d.info.story.turn}
-                                </p>
-                              )}
-                            <p>
-                              <b>Ending</b> · {d.info.story.ending}
-                            </p>
-                          </>
-                        )}
-                        {!!d.info.subjects?.length && (
-                          <p>In frame · {d.info.subjects.join(", ")}</p>
-                        )}
-                        {d.info.peak != null && (
-                          <Action
-                            variant="ghost"
-                            className="textlink"
-                            onClick={() =>
-                              context(
-                                d,
-                                Math.max(d.info.start, d.info.peak! - 1),
-                              )
-                            }
-                          >
-                            Watch peak activity · {clock(d.info.peak)}
-                          </Action>
-                        )}
-                      </Disclosure>
-                    )}
-                    {!!d.info.cuts?.length && (
-                      <p>
-                        {d.info.cuts.length} pacing cuts · Restore in Edit clip
-                      </p>
-                    )}
-
-                    {recommendations
-                      .filter((r) => r.id === d.id)
-                      .map((r) => (
-                        <div key={d.id} className="editor-note">
-                          <b>
-                            Gemini #{order(d.id)} · {r.headline}
-                          </b>
-                          <p>{r.reason}</p>
-                          {r.caution && <p className="warn">{r.caution}</p>}
-                        </div>
-                      ))}
-                    <Action
-                      variant="ghost"
-                      className="textlink"
-                      onClick={() => context(d)}
-                    >
-                      Watch in context
-                    </Action>
                     <div className="row actions">
                       <Link className="new" to={"edit?draft=" + d.id}>
                         <PenLine size={15} />
                         Edit clip
                       </Link>
+                      <UploadClip draft={d} />
                       {["keep", "reject"].map((k) => (
                         <Action
                           variant="ghost"
@@ -597,11 +601,7 @@ export function Review() {
                 <Link
                   className="panel row spread"
                   key={r.id}
-                  to={
-                    r.draft && r.name.startsWith("As previewed · ")
-                      ? "edit?draft=" + r.draft
-                      : "edit?revision=" + r.id
-                  }
+                  to={"edit?revision=" + r.id}
                 >
                   <span>{r.name}</span>
                   <span>{new Date(r.created).toLocaleString()}</span>
@@ -635,7 +635,7 @@ function ExportKept({ project, kept }: { project: string; kept: Draft[] }) {
       await send("/projects/" + project + "/export-kept", {
         drafts: kept.map((d) => d.id),
       });
-      navigate("/queue");
+      navigate("/settings/queue");
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -658,6 +658,7 @@ function ExportKept({ project, kept }: { project: string; kept: Draft[] }) {
 
 function Generate({ p, submitted }: { p: Detail; submitted: () => void }) {
   const status = useStatus().data;
+  const navigateTo = useNavigate();
   const defaults = useOptions();
   const [custom, setCustom] = useState<typeof defaults | null>(null),
     [busy, wait] = useState(false),
@@ -669,6 +670,7 @@ function Generate({ p, submitted }: { p: Detail; submitted: () => void }) {
   const options = {
     ...choice,
     editorial: !!status?.editorial && choice.editorial,
+    vision: visionAvailable(status, choice.quality) && choice.vision,
     captionLanguage: subtitles ? "source" : choice.captionLanguage,
   };
   const running = p.jobs.some((j) => j.kind === "clip" && active(j.state));
@@ -682,6 +684,11 @@ function Generate({ p, submitted }: { p: Detail; submitted: () => void }) {
         <p className="hint">
           Changes apply to the next generation. Cancel the current job to
           restart immediately.
+        </p>
+      )}
+      {choice.vision && status && !visionAvailable(status, choice.quality) && (
+        <p className="hint">
+          Scene model unavailable. Using local motion and face analysis instead.
         </p>
       )}
       <OptionsForm value={options} change={setCustom} corrected={!!subtitles} />
@@ -762,7 +769,7 @@ function Generate({ p, submitted }: { p: Detail; submitted: () => void }) {
       </div>
       {error && <Problem message={error} />}
       {status && (!status.worker || !status.ffmpeg) && (
-        <Problem message="Start the local worker and check FFmpeg in Models." />
+        <Problem message="Start the local worker and check FFmpeg in Settings → System." />
       )}
     </div>
   );
@@ -771,7 +778,8 @@ function Generate({ p, submitted }: { p: Detail; submitted: () => void }) {
 function ProjectDetails({ p, close }: { p: Detail; close: () => void }) {
   const [title, name] = useState(p.title),
     [credit, setCredit] = useState(p.credit),
-    [rights, setRights] = useState(p.rights);
+    [rights, setRights] = useState(p.rights),
+    [audioCleared, setAudioCleared] = useState(!!p.audio_cleared);
   const navigate = useNavigate();
   const [busy, wait] = useState(false),
     [error, fail] = useState("");
@@ -781,7 +789,7 @@ function ProjectDetails({ p, close }: { p: Detail; close: () => void }) {
     try {
       await send(
         "/projects/" + p.id,
-        { title, credit, rights, archived },
+        { title, credit, rights, archived, audio_cleared: audioCleared },
         "patch",
       );
       close();
@@ -816,8 +824,25 @@ function ProjectDetails({ p, close }: { p: Detail; close: () => void }) {
           "Licensed for editing",
           "Public domain",
         ]}
-        onChange={setRights}
+        onChange={(value) => {
+          setRights(value);
+          if (value === "Personal review") setAudioCleared(false);
+        }}
       />
+      {p.linked && p.media?.audio && rights !== "Personal review" && (
+        <label className="row">
+          <Switch
+            aria-label="Original audio rights"
+            checked={audioCleared}
+            onCheckedChange={setAudioCleared}
+          />
+          I have permission to use the original audio, including any music.
+        </label>
+      )}
+      <p>
+        Confirm rights for the footage and each audio track. Attribution and
+        editing alone do not prevent copyright claims.
+      </p>
       <div className="row spread">
         <Button disabled={busy} onClick={() => save(!p.archived)}>
           {p.archived ? "Restore" : "Archive"}

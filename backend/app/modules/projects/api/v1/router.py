@@ -18,7 +18,8 @@ from app.modules.explore.public import Source
 from app.modules.jobs.public import TERMINAL, Artifact, Job, submit
 from app.modules.media.links import host, recording_link
 from app.modules.media.public import space
-from app.modules.projects.public import Project
+from app.modules.media.sound import youtube_url
+from app.modules.projects.public import Project, Rights
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -26,34 +27,50 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 class NewProject(BaseModel):
     title: str = Field(min_length=1, max_length=180)
     source: str | None = None
-    rights: str = "Personal review"
+    rights: Rights = "Personal review"
     credit: str = ""
 
 
 class Change(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=180)
-    rights: str | None = None
+    rights: Rights | None = None
+    audio_cleared: bool | None = None
     credit: str | None = None
     archived: bool | None = None
 
 
 class ClipOptions(BaseModel):
     language: Literal["auto", "en", "hi", "off"] = "auto"
-    genre: Literal["Interview", "Podcast", "Comedy", "Sport", "Demonstration", "Music"] = (
-        "Interview"
-    )
-    length: int = Field(30, ge=5, le=180)
+    quality: Literal["fast", "balanced", "studio"] = "balanced"
+    storyMode: bool = False
+    fresh: bool = False
+    personalize: bool = False
+    master: bool = False
+    genre: Literal[
+        "Auto",
+        "Gaming",
+        "Challenge",
+        "Commentary",
+        "Interview",
+        "Podcast",
+        "Comedy",
+        "Sport",
+        "Demonstration",
+        "Music",
+    ] = "Auto"
+    length: int = Field(60, ge=5, le=180)
     limit: int = Field(3, ge=1, le=10)
     theme: CaptionTheme = "classic"
     tighten: bool = False
-    captionLanguage: Literal["source", "en"] = "source"
+    captionLanguage: Literal["source", "en", "roman"] = "source"
     captions: bool = True
-    words: bool = False
+    words: bool = True
     prompt: str = Field("", max_length=240)
-    speaker: bool = False
+    speaker: bool = True
     ratio: Literal["9:16", "4:5", "1:1"] = "9:16"
-    motion: Literal["pop", "none", "reveal", "pulse"] = "none"
+    motion: Literal["pop", "none", "reveal", "pulse"] = "pop"
     framing: Literal["auto", "blur", "fill", "stage", "fit"] = "auto"
+    creator: str = Field("", max_length=48)
     editorial: bool = False
     vision: bool = False
     vocabulary: str = Field("", max_length=240)
@@ -61,32 +78,36 @@ class ClipOptions(BaseModel):
 
     @model_validator(mode="after")
     def visible_options(self):
+        if self.quality == "fast":
+            self.editorial = self.vision = self.speaker = False
         if self.genre == "Music":
             self.language = "off"
         if self.language == "off":
-            self.tighten = False
+            self.master = self.storyMode = self.tighten = False
             self.editorial = False
             self.captions = False
             self.corrected = []
         if not self.captions or self.language == "en":
             self.captionLanguage = "source"
-        if self.corrected and self.captionLanguage == "en":
+        if self.corrected and self.captionLanguage != "source":
             raise ValueError(
                 "Use the language of the corrected SRT, or remove the SRT for automatic English translation."
             )
-        if self.language != "hi" or self.corrected:
+        if self.language not in ("hi", "auto") or self.corrected:
             self.vocabulary = ""
         previous = 0
         for cue in self.corrected:
             if cue.start < previous or not cue.text.strip():
                 raise ValueError("Subtitles must be ordered, nonempty and non-overlapping.")
             previous = cue.end
+        if self.captionLanguage == "en":
+            self.storyMode = False
         if self.genre in ("Sport", "Demonstration"):
             self.editorial = False
         if (
             self.framing in ("fit", "blur")
             or self.ratio != "9:16"
-            or self.genre not in ("Interview", "Podcast")
+            or self.genre not in ("Auto", "Interview", "Podcast")
         ):
             self.speaker = False
         return self
@@ -126,7 +147,9 @@ def trash_project(pid: str):
         if not project:
             raise HTTPException(404, "Project not found.")
         if db.scalar(select(Job.id).where(Job.project == pid, Job.state.not_in(TERMINAL)).limit(1)):
-            raise HTTPException(409, "Cancel active jobs in Queue before deleting this project.")
+            raise HTTPException(
+                409, "Cancel active jobs in Queue or Automations before deleting this project."
+            )
         project.deleted_at = now()
         return {"deleted": True}
 
@@ -160,6 +183,8 @@ def patch(pid: str, body: Change):
             raise HTTPException(404, "Unknown project")
         for k, v in body.model_dump(exclude_none=True).items():
             setattr(p, k, v)
+        if p.rights == "Personal review":
+            p.audio_cleared = False
         return p.view()
 
 
@@ -232,7 +257,7 @@ def from_link(body: Link, key: str):
             select(Project).filter_by(link_hash=digest, deleted_at=None).with_for_update()
         )
         if p is None:
-            p = Project(title=title, credit=title, link_hash=digest)
+            p = Project(title=title, credit=youtube_url(body.url) or title, link_hash=digest)
             db.add(p)
             db.flush()
         prior = db.scalar(select(Job).filter_by(key=f"{p.id}/download/{key}"))
@@ -377,9 +402,8 @@ def details(pid: str):
         if not p or p.deleted_at:
             raise HTTPException(404, "Unknown project")
         a = db.get(Asset, p.asset) if p.asset else None
-        jobs = db.scalars(
-            Job.summary().filter_by(project=pid).order_by(Job.created.desc()).limit(60)
-        ).all()
+        ids = select(Job.id).where(Job.project == pid)
+        jobs = db.scalars(Job.recent(ids, 60)).all()
         drafts = db.scalars(
             select(Draft).filter_by(project=pid).order_by(Draft.created.desc())
         ).all()
@@ -389,8 +413,16 @@ def details(pid: str):
             .order_by(Revision.created.desc())
         )
         source = db.get(Source, p.source) if p.source else None
+        generation = current_generation(db, pid)
         return p.view() | dict(
-            generation=current_generation(db, pid),
+            generation=generation,
+            linked=bool(p.source or p.link_hash or (a and a.downloaded)),
+            canRecover=bool(
+                a
+                and ready(a)
+                and (not a.info["audio"] or a.info.get("sound") == "silent")
+                and recoverable_url(db, p, source, generation)
+            ),
             media=a.info if ready(a) else None,
             filename=a.name if a else None,
             origin=source.view() if source else None,
@@ -398,6 +430,71 @@ def details(pid: str):
             drafts=[d.view() for d in drafts],
             revisions=[dict(r._mapping) for r in revisions],
         )
+
+
+def recoverable_url(db, project, origin, generation):
+    if generation and generation["options"].get("genre") == "Music":
+        return None
+    # Only use immutable import provenance. Credits can be edited freely.
+    if origin and origin.info.get("music"):
+        return None
+    record = db.scalar(
+        select(Artifact.data)
+        .join(Job, Job.id == Artifact.job)
+        .where(Job.project == project.id, Artifact.step.in_(["fetch", "origin"]))
+        .order_by(Job.created.desc())
+        .limit(1)
+    )
+    if not record or record.get("asset") != project.asset or record.get("videoOnly", True):
+        return None
+    return youtube_url(record.get("sourceVideo"))
+
+
+@router.post("/{pid}/restore-audio")
+def restore_audio(pid: str):
+    """Keep every edit and render available in the original silent project."""
+    with Session.begin() as db:
+        project = db.get(Project, pid, with_for_update=True)
+        if not project or project.deleted_at or not project.asset:
+            raise HTTPException(404, "Project unavailable.")
+        asset = db.get(Asset, project.asset)
+        if not ready(asset) or (asset.info["audio"] and asset.info.get("sound") != "silent"):
+            raise HTTPException(409, "Choose a silent recording that finished importing.")
+        origin = db.get(Source, project.source) if project.source else None
+        generation = current_generation(db, pid)
+        url = recoverable_url(db, project, origin, generation)
+        if not url:
+            raise HTTPException(409, "No eligible original link is available for sound recovery.")
+        digest = hashlib.sha256(("sound:" + pid + url).encode()).hexdigest()
+        previous = db.scalar(select(Project).filter_by(link_hash=digest, deleted_at=None))
+        if previous:
+            return {"project": previous.id}
+        preferences = generation["options"] if generation else {}
+        if preferences.get("language", "off") == "off":
+            preferences.update(
+                language="auto",
+                captions=True,
+                words=True,
+                master=True,
+            )
+        options = ClipOptions(**preferences)
+        copy = Project(
+            title=project.title[:155] + " · Sound recovery",
+            link_hash=digest,
+            credit=url,
+            rights=project.rights,
+            source=None,
+        )
+        db.add(copy)
+        db.flush()
+        submit(
+            db,
+            copy.id,
+            "download",
+            dict(url=url, generate=options.model_dump(), restoreAsset=asset.id),
+            "restore-" + pid,
+        )
+        return {"project": copy.id}
 
 
 @router.post("/{pid}/clip")

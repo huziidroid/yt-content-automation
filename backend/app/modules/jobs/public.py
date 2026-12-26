@@ -9,7 +9,6 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.dialects.postgresql import JSONB, insert
-from sqlalchemy.orm import defer
 from sqlalchemy.orm import mapped_column as col
 
 from app.core.db import Base, now, uid
@@ -17,6 +16,7 @@ from app.modules.media.public import NO_PICTURE_STREAM
 
 LEGACY_DOWNLOAD_ERROR = "Choose one public, non-music recording."
 TERMINAL = {"done", "failed", "cancelled"}
+_PRIVATE_FIELDS = {"params", "token", "key"}
 
 
 class Job(Base):
@@ -39,7 +39,7 @@ class Job(Base):
         data = {
             c.name: getattr(self, c.name)
             for c in self.__table__.columns
-            if c.name not in {"params", "token", "key"}
+            if c.name not in _PRIVATE_FIELDS
         }
 
         if self.kind == "download" and self.state == "failed":
@@ -50,10 +50,17 @@ class Job(Base):
         return data
 
     @classmethod
-    def summary(cls, *fields):
-        return select(cls, *fields).options(defer(cls.params), defer(cls.key), defer(cls.token))
+    def recent(cls, scope, limit, *fields):
+        """Limit history without hiding older active jobs or loading large job inputs."""
+        columns = [c for c in cls.__table__.columns if c.name not in _PRIVATE_FIELDS]
+        base = scope.where(cls.kind != "publish").with_only_columns(*columns, *fields)
+        active = base.where(cls.state.not_in(sorted(TERMINAL)))
+        history = base.where(cls.state.in_(TERMINAL)).order_by(cls.created.desc()).limit(limit)
+        rows = active.union_all(history).order_by(cls.created.desc())
+        return select(cls, *fields).from_statement(rows)
 
 
+Index("jobs_active", Job.state, postgresql_where=Job.state.not_in(sorted(TERMINAL)))
 Index("jobs_pending", Job.created, postgresql_where=Job.pending.is_(True))
 Index("jobs_recent", Job.created)
 

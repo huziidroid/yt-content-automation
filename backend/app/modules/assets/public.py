@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, String
+from sqlalchemy import BigInteger, Boolean, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column as col
 
@@ -11,3 +11,4 @@ class Asset(Base):
     name = col(String, nullable=False)
     size = col(BigInteger, nullable=False)
     info = col(JSONB)
+    downloaded = col(Boolean, nullable=False, default=False)

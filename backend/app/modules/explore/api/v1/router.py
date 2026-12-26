@@ -1,7 +1,7 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert
@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.core.db import Session, now
 from app.modules.explore.public import Creator, Source
 from app.modules.explore.services import browse, canonical, lookup
-from app.modules.explore.youtube import connect
+from app.modules.explore.youtube import ExpiredPage, connect
 
 router = APIRouter(prefix="/explore", tags=["discovery"])
 
@@ -39,9 +39,12 @@ def explore(
     region: str = "US",
     language: str = "",
     channel: str = "",
+    cursor: Annotated[str, Query(max_length=512)] = "",
 ):
     try:
-        return browse(provider, q, topic, region, language, channel)
+        return browse(provider, q, topic, region, language, channel, cursor)
+    except ExpiredPage as e:
+        raise HTTPException(410, str(e)) from e
     except httpx.HTTPError as e:
         raise HTTPException(
             503, "Discovery unavailable. Check your connection or provider quota."

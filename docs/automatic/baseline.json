@@ -1,0 +1,297 @@
+{
+  "options": {
+    "language": "auto",
+    "quality": "studio",
+    "storyMode": true,
+    "fresh": false,
+    "personalize": false,
+    "master": true,
+    "genre": "Auto",
+    "length": 49,
+    "limit": 2,
+    "theme": "spotlight",
+    "tighten": true,
+    "captionLanguage": "source",
+    "captions": true,
+    "words": true,
+    "prompt": "",
+    "speaker": true,
+    "ratio": "9:16",
+    "motion": "pulse",
+    "framing": "auto",
+    "editorial": true,
+    "vision": true,
+    "vocabulary": "",
+    "corrected": []
+  },
+  "results": [
+    {
+      "source": "f4115467ed8f",
+      "seconds": 2665.598932,
+      "audio": false,
+      "rankSeconds": 10.51,
+      "previewsSeconds": 2.78,
+      "outputs": [
+        {
+          "start": 595,
+          "end": 610,
+          "seconds": 14.98,
+          "portrait": true,
+          "audio": false,
+          "captions": "off",
+          "layout": "night",
+          "genre": "Gaming",
+          "checks": [
+            "Very dark action. Check visibility on a phone."
+          ],
+          "status": "Review",
+          "cuts": 0,
+          "peakDelay": 4,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "source": "4da847b64ded",
+      "seconds": 1495.166667,
+      "audio": true,
+      "rankSeconds": 26.85,
+      "previewsSeconds": 15.47,
+      "outputs": [
+        {
+          "start": 666.16,
+          "end": 712.08,
+          "seconds": 41.25,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "blur",
+          "genre": "Gaming",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 4,
+          "peakDelay": 4.82,
+          "openingQuote": false
+        },
+        {
+          "start": 614.25,
+          "end": 648.97,
+          "seconds": 28.73,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "blur",
+          "genre": "Gaming",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 6,
+          "peakDelay": 20.82,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "source": "213d438f626d",
+      "seconds": 595.1946,
+      "audio": true,
+      "rankSeconds": 40.36,
+      "previewsSeconds": 8.51,
+      "outputs": [
+        {
+          "start": 84.16,
+          "end": 135.28,
+          "seconds": 51.12,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "fill",
+          "genre": "Podcast",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 0,
+          "peakDelay": 6.84,
+          "openingQuote": false
+        },
+        {
+          "start": 222.6,
+          "end": 272.0,
+          "seconds": 49.38,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "fill",
+          "genre": "Podcast",
+          "checks": [
+            "Scene review was inconclusive. Check the preview."
+          ],
+          "status": "Review",
+          "cuts": 0,
+          "peakDelay": 27.4,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "source": "e4d30034bfd8",
+      "seconds": 669.466667,
+      "audio": true,
+      "rankSeconds": 17.25,
+      "previewsSeconds": 9.86,
+      "outputs": [
+        {
+          "start": 0,
+          "end": 31.53,
+          "seconds": 31.53,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "blur",
+          "genre": "Challenge",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 0,
+          "peakDelay": 3,
+          "openingQuote": false
+        },
+        {
+          "start": 240,
+          "end": 289,
+          "seconds": 49.0,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "blur",
+          "genre": "Challenge",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 0,
+          "peakDelay": 28,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "source": "1e6cebbf6ba1",
+      "seconds": 4139.6,
+      "audio": true,
+      "rankSeconds": 28.9,
+      "previewsSeconds": 9.45,
+      "outputs": [
+        {
+          "start": 469.86,
+          "end": 534.39,
+          "seconds": 63.76,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "stage",
+          "genre": "Podcast",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 1,
+          "peakDelay": 24.38,
+          "openingQuote": false
+        },
+        {
+          "start": 1083.15,
+          "end": 1133.14,
+          "seconds": 48.28,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "stage",
+          "genre": "Podcast",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 3,
+          "peakDelay": 11.33,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "source": "ecd9e8b56e50",
+      "seconds": 873.85,
+      "audio": true,
+      "rankSeconds": 12.5,
+      "previewsSeconds": 7.09,
+      "outputs": [
+        {
+          "start": 194.81,
+          "end": 238.92,
+          "seconds": 44.12,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "stage",
+          "genre": "Interview",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 0,
+          "peakDelay": 20.19,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    },
+    {
+      "source": "b597bcf1c207",
+      "seconds": 2396.041667,
+      "audio": true,
+      "rankSeconds": 23.93,
+      "previewsSeconds": 11.95,
+      "outputs": [
+        {
+          "start": 157.36,
+          "end": 208.58,
+          "seconds": 47.38,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "stage",
+          "genre": "Podcast",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 4,
+          "peakDelay": 28.64,
+          "openingQuote": false
+        },
+        {
+          "start": 684.96,
+          "end": 732.4,
+          "seconds": 45.92,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "slides",
+          "genre": "Podcast",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 2,
+          "peakDelay": 26.82,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    }
+  ],
+  "peakRSS": 4324196352,
+  "summary": {
+    "sources": 7,
+    "outputs": 12,
+    "portrait": 12,
+    "withAudio": 11,
+    "captioned": 11,
+    "automaticChecksPassed": 10,
+    "openingQuotes": 0,
+    "overlapOverTwoSeconds": 0,
+    "medianSeconds": 46.65,
+    "sourceMinutes": 213.9,
+    "rankAndRenderSeconds": 225.41
+  }
+}

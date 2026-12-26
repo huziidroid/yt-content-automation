@@ -141,7 +141,16 @@ def passages(db, body):
     results = []
     for draft, data in rows:
         start, end = draft.info["start"], draft.info["end"]
-        text = " ".join(c["text"] for c in data["cues"] if c["start"] >= start and c["end"] <= end)
+        text = " ".join(
+            c["text"]
+            for c in data["cues"]
+            if c["start"] >= start
+            and c["end"] <= end
+            and not any(
+                c["start"] >= cut["start"] and c["end"] <= cut["end"]
+                for cut in draft.info.get("cuts", [])
+            )
+        )
         if text:
             results.append(dict(id=draft.id, start=start, end=end, text=text))
     if not results or len(results) != len(body.drafts):

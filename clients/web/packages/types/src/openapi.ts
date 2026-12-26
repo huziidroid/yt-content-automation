@@ -129,6 +129,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/projects/{pid}/restore-audio": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Restore Audio
+     * @description Keep every edit and render available in the original silent project.
+     */
+    post: operations["restore_audio_api_v1_projects__pid__restore_audio_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/projects/{pid}/clip": {
     parameters: {
       query?: never;
@@ -661,6 +681,246 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/sound": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Catalog */
+    get: operations["catalog_api_v1_sound_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sound/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Listen */
+    get: operations["listen_api_v1_sound__key__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sound/upload": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Upload */
+    post: operations["upload_api_v1_sound_upload_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sound/narration": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Narration */
+    post: operations["narration_api_v1_sound_narration_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sound/preview/{pid}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview */
+    post: operations["preview_api_v1_sound_preview__pid__post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/creator-voices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Voices */
+    get: operations["voices_api_v1_creator_voices_get"];
+    put?: never;
+    /** Learn */
+    post: operations["learn_api_v1_creator_voices_post"];
+    /** Reset */
+    delete: operations["reset_api_v1_creator_voices_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations/connectors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Connectors */
+    get: operations["connectors_api_v1_automations_connectors_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations/meta-secret": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Save Meta Secret */
+    put: operations["save_meta_secret_api_v1_automations_meta_secret_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations/slots/{platform}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Save Slots */
+    put: operations["save_slots_api_v1_automations_slots__platform__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations/instagram/cancel-login": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel Login */
+    post: operations["cancel_login_api_v1_automations_instagram_cancel_login_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations/connectors/{platform}/{action}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Connect */
+    post: operations["connect_api_v1_automations_connectors__platform___action__post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Recent */
+    get: operations["recent_api_v1_automations_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations/clips/{did}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Publish */
+    post: operations["publish_api_v1_automations_clips__did__post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/automations/{jid}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel */
+    post: operations["cancel_api_v1_automations__jid__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/status": {
     parameters: {
       query?: never;
@@ -716,6 +976,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** AccountChoice */
+    AccountChoice: {
+      /** Choice */
+      choice?: string | null;
+      /** Account */
+      account?: string | null;
+    };
     /** Body_connect_api_v1_providers_connection__name__put */
     Body_connect_api_v1_providers_connection__name__put: {
       /**
@@ -747,6 +1014,14 @@ export interface components {
        */
       options: string;
     };
+    /** Body_upload_api_v1_sound_upload_post */
+    Body_upload_api_v1_sound_upload_post: {
+      /**
+       * File
+       * Format: binary
+       */
+      file: string;
+    };
     /** Budget */
     Budget: {
       /** Cents */
@@ -757,7 +1032,16 @@ export interface components {
       /** Title */
       title?: string | null;
       /** Rights */
-      rights?: string | null;
+      rights?:
+        | (
+            | "Personal review"
+            | "I own this recording"
+            | "Licensed for editing"
+            | "Public domain"
+          )
+        | null;
+      /** Audio Cleared */
+      audio_cleared?: boolean | null;
       /** Credit */
       credit?: string | null;
       /** Archived */
@@ -787,11 +1071,41 @@ export interface components {
        */
       language: "auto" | "en" | "hi" | "off";
       /**
+       * Quality
+       * @default balanced
+       * @enum {string}
+       */
+      quality: "fast" | "balanced" | "studio";
+      /**
+       * Storymode
+       * @default false
+       */
+      storyMode: boolean;
+      /**
+       * Fresh
+       * @default false
+       */
+      fresh: boolean;
+      /**
+       * Personalize
+       * @default false
+       */
+      personalize: boolean;
+      /**
+       * Master
+       * @default false
+       */
+      master: boolean;
+      /**
        * Genre
-       * @default Interview
+       * @default Auto
        * @enum {string}
        */
       genre:
+        | "Auto"
+        | "Gaming"
+        | "Challenge"
+        | "Commentary"
         | "Interview"
         | "Podcast"
         | "Comedy"
@@ -800,7 +1114,7 @@ export interface components {
         | "Music";
       /**
        * Length
-       * @default 30
+       * @default 60
        */
       length: number;
       /**
@@ -825,7 +1139,7 @@ export interface components {
        * @default source
        * @enum {string}
        */
-      captionLanguage: "source" | "en";
+      captionLanguage: "source" | "en" | "roman";
       /**
        * Captions
        * @default true
@@ -833,7 +1147,7 @@ export interface components {
       captions: boolean;
       /**
        * Words
-       * @default false
+       * @default true
        */
       words: boolean;
       /**
@@ -843,7 +1157,7 @@ export interface components {
       prompt: string;
       /**
        * Speaker
-       * @default false
+       * @default true
        */
       speaker: boolean;
       /**
@@ -854,7 +1168,7 @@ export interface components {
       ratio: "9:16" | "4:5" | "1:1";
       /**
        * Motion
-       * @default none
+       * @default pop
        * @enum {string}
        */
       motion: "pop" | "none" | "reveal" | "pulse";
@@ -864,6 +1178,11 @@ export interface components {
        * @enum {string}
        */
       framing: "auto" | "blur" | "fill" | "stage" | "fit";
+      /**
+       * Creator
+       * @default
+       */
+      creator: string;
       /**
        * Editorial
        * @default false
@@ -899,11 +1218,65 @@ export interface components {
       end: number;
       /** Text */
       text: string;
+      /** Original */
+      original?: string | null;
       /** Words */
       words?: number[];
     };
+    /** Destination */
+    Destination: {
+      /**
+       * Platform
+       * @enum {string}
+       */
+      platform: "youtube" | "instagram";
+      /** Account */
+      account: string;
+      /** Caption */
+      caption: string;
+      /** Title */
+      title: string;
+      /**
+       * Privacy
+       * @default private
+       * @enum {string}
+       */
+      privacy: "private" | "unlisted" | "public";
+      /** Kids */
+      kids?: boolean | null;
+      /**
+       * Synthetic
+       * @default false
+       */
+      synthetic: boolean;
+      /**
+       * Notify
+       * @default false
+       */
+      notify: boolean;
+      /**
+       * Thumbnail
+       * @default false
+       */
+      thumbnail: boolean;
+      /**
+       * Frame
+       * @default 0
+       */
+      frame: number;
+      /**
+       * Feed
+       * @default true
+       */
+      feed: boolean;
+    };
     /** Edit */
     Edit: {
+      /**
+       * Pushin
+       * @default false
+       */
+      pushIn: boolean;
       /**
        * Theme
        * @default classic
@@ -922,7 +1295,16 @@ export interface components {
        * @default fit
        * @enum {string}
        */
-      layout: "fit" | "fill" | "stack" | "blur" | "stage";
+      layout:
+        | "fit"
+        | "fill"
+        | "stack"
+        | "blur"
+        | "stage"
+        | "reaction"
+        | "slides"
+        | "night"
+        | "action";
       /**
        * X
        * @default 50
@@ -956,12 +1338,47 @@ export interface components {
        * @default bottom
        * @enum {string}
        */
-      position: "bottom" | "middle" | "top";
+      position: "bottom" | "lower" | "middle" | "top";
+      /**
+       * Master
+       * @default false
+       */
+      master: boolean;
       /**
        * Volume
        * @default 100
        */
       volume: number;
+      /**
+       * Bed
+       * @default
+       */
+      bed: string;
+      /**
+       * Bedvolume
+       * @default 20
+       */
+      bedVolume: number;
+      /**
+       * Duck
+       * @default true
+       */
+      duck: boolean;
+      /**
+       * Denoise
+       * @default false
+       */
+      denoise: boolean;
+      /**
+       * Voice
+       * @default
+       */
+      voice: string;
+      /**
+       * Sweep
+       * @default false
+       */
+      sweep: boolean;
       /** Cuts */
       cuts?: components["schemas"]["Skip"][];
       /**
@@ -978,8 +1395,28 @@ export interface components {
       /** Cues */
       cues?: components["schemas"]["Cue"][];
     };
+    /** Example */
+    Example: {
+      /** Name */
+      name: string;
+      /** Title */
+      title: string;
+      /** Caption */
+      caption: string;
+      /**
+       * Cover
+       * @default auto
+       * @enum {string}
+       */
+      cover: "auto" | "studio" | "arcade" | "impact";
+    };
     /** Focus */
     Focus: {
+      /**
+       * Glide
+       * @default false
+       */
+      glide: boolean;
       /** Time */
       time: number;
       /** X */
@@ -1001,6 +1438,25 @@ export interface components {
       url: string;
       options: components["schemas"]["ClipOptions"];
     };
+    /** MetaSecret */
+    MetaSecret: {
+      /**
+       * Secret
+       * Format: password
+       */
+      secret: string;
+    };
+    /** Narration */
+    Narration: {
+      /** Text */
+      text: string;
+      /**
+       * Language
+       * @default en
+       * @enum {string}
+       */
+      language: "en" | "hi";
+    };
     /** NewProject */
     NewProject: {
       /** Title */
@@ -1010,13 +1466,37 @@ export interface components {
       /**
        * Rights
        * @default Personal review
+       * @enum {string}
        */
-      rights: string;
+      rights:
+        | "Personal review"
+        | "I own this recording"
+        | "Licensed for editing"
+        | "Public domain";
       /**
        * Credit
        * @default
        */
       credit: string;
+    };
+    /** Publish */
+    Publish: {
+      /**
+       * Request
+       * Format: uuid
+       */
+      request: string;
+      /** Revision */
+      revision?: string | null;
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "now" | "schedule" | "slot";
+      /** At */
+      at?: string | null;
+      /** Targets */
+      targets: components["schemas"]["Destination"][];
     };
     /** Published */
     Published: {
@@ -1101,10 +1581,24 @@ export interface components {
        * Reason
        * @enum {string}
        */
-      reason: "pause" | "filler";
+      reason: "pause" | "filler" | "story";
+    };
+    /** Slots */
+    Slots: {
+      /** Zone */
+      zone: string;
+      /** Days */
+      days: number[];
+      /** Time */
+      time: string;
     };
     /** Style */
     Style: {
+      /**
+       * Pushin
+       * @default false
+       */
+      pushIn: boolean;
       /**
        * Theme
        * @default classic
@@ -1123,7 +1617,16 @@ export interface components {
        * @default fit
        * @enum {string}
        */
-      layout: "fit" | "fill" | "stack" | "blur" | "stage";
+      layout:
+        | "fit"
+        | "fill"
+        | "stack"
+        | "blur"
+        | "stage"
+        | "reaction"
+        | "slides"
+        | "night"
+        | "action";
       /**
        * X
        * @default 50
@@ -1157,7 +1660,12 @@ export interface components {
        * @default bottom
        * @enum {string}
        */
-      position: "bottom" | "middle" | "top";
+      position: "bottom" | "lower" | "middle" | "top";
+      /**
+       * Master
+       * @default false
+       */
+      master: boolean;
       /**
        * Volume
        * @default 100
@@ -1503,6 +2011,37 @@ export interface operations {
         "multipart/form-data": components["schemas"]["Body_upload_api_v1_projects__pid__upload_post"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restore_audio_api_v1_projects__pid__restore_audio_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {
@@ -1995,6 +2534,7 @@ export interface operations {
         region?: string;
         language?: string;
         channel?: string;
+        cursor?: string;
       };
       header?: never;
       path?: never;
@@ -2496,6 +3036,485 @@ export interface operations {
         "application/json": components["schemas"]["Published"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  catalog_api_v1_sound_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  listen_api_v1_sound__key__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  upload_api_v1_sound_upload_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_upload_api_v1_sound_upload_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  narration_api_v1_sound_narration_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Narration"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_api_v1_sound_preview__pid__post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pid: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Edit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  voices_api_v1_creator_voices_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  learn_api_v1_creator_voices_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Example"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reset_api_v1_creator_voices_delete: {
+    parameters: {
+      query: {
+        name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  connectors_api_v1_automations_connectors_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  save_meta_secret_api_v1_automations_meta_secret_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MetaSecret"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  save_slots_api_v1_automations_slots__platform__put: {
+    parameters: {
+      query: {
+        account: string;
+      };
+      header?: never;
+      path: {
+        platform: "youtube" | "instagram";
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Slots"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancel_login_api_v1_automations_instagram_cancel_login_post: {
+    parameters: {
+      query: {
+        attempt: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  connect_api_v1_automations_connectors__platform___action__post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        platform: "youtube" | "instagram";
+        action: "connect" | "disconnect" | "default";
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["AccountChoice"] | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  recent_api_v1_automations_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  publish_api_v1_automations_clips__did__post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        did: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Publish"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancel_api_v1_automations__jid__cancel_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        jid: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {

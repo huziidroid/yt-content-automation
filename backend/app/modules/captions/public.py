@@ -44,6 +44,14 @@ def output_time(timestamp, edit):
     )
 
 
+def source_time(seconds, edit):
+    at = edit["start"] + seconds
+    for cut in edit.get("cuts", []):
+        if at >= cut["start"]:
+            at += cut["end"] - cut["start"]
+    return at
+
+
 def subtitles(edit):
     blocks = []
     for cue in edit["cues"]:
@@ -75,7 +83,7 @@ def word_events(edit):
             or starts != sorted(set(starts))
         ):
             starts = [a + i * (b - a) / len(words) for i in range(len(words))]
-        stops = [a, *starts[1:], b]
+        stops = [*starts, b]
         for i, word in enumerate(words):
             start = max(stops[i], edit["start"]) - edit["start"]
             end = min(stops[i + 1], edit["end"]) - edit["start"]
@@ -125,11 +133,12 @@ def overlays(edit, width, height):
     """Render a short opening headline and spring emphasis on spoken words."""
     scale = height / 288
     color = {"white": "FFFFFF", "yellow": "00FFFF", "cyan": "FFFF00"}[edit["color"]]
-    align = {"top": 8, "middle": 5, "bottom": 2}[edit["position"]]
+    align = {"top": 8, "middle": 5, "bottom": 2, "lower": 2}[edit["position"]]
     inset = round(width * 0.05)
-    margin = round(height * 0.08)
-    outline = max(1, round(scale))
+    margin = round(height * (0.255 if edit["position"] == "lower" else 0.08))
+    outline = max(1, round(scale * (1.7 if edit.get("theme") == "spotlight" else 1)))
     font, border = typography(edit)
+    title_top = align == 5 or edit.get("layout") in ("action", "blur") and align != 8
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
@@ -139,7 +148,7 @@ WrapStyle: 0
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
 Style: Words,{font},{edit["size"] * scale:.2f},&H00{color},&H00FFFFFF,&H00131319,&H80000000,-1,0,0,0,100,100,0,0,{border},{outline},0,{align},{inset},{inset},{margin},1
-Style: Title,Arial,{13 * scale:.2f},&H00FFFFFF,&H00FFFFFF,&H281A1423,&H70000000,-1,0,0,0,100,100,0,0,3,{outline * 2},0,{8 if align == 5 else 5},{inset},{inset},{margin},1
+Style: Title,Arial,{13 * scale:.2f},&H00FFFFFF,&H00FFFFFF,&H281A1423,&H70000000,-1,0,0,0,100,100,0,0,3,{outline * 2},0,{8 if title_top else 5},{inset},{inset},{round(height * 0.10)},1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
 """
@@ -150,6 +159,8 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
             if ass_time(a) == ass_time(b):
                 continue
             words = list(map(plain, words))
+            if edit.get("theme") == "spotlight":
+                words = [w.upper() for w in words]
             duration = min(140, max(10, int((b - a) * 1000)))
             effect = edit["motion"]
             if effect == "reveal":
@@ -159,6 +170,10 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
                 transform = rf"\fscx92\fscy92\t(0,{duration // 2},\fscx109\fscy109)\t({duration // 2},{duration},\fscx100\fscy100)"
             else:
                 transform = rf"\fscx115\fscy115\t(0,{duration},\fscx100\fscy100)"
+            if edit.get("theme") == "spotlight":
+                # Reserve side margins for long names and the initial pop animation.
+                size = min(edit["size"] * scale, width * 0.88 / max(1, 0.84 * len(words[0])))
+                transform = rf"\fs{size:.1f}" + transform
             tag = r"{\c&H" + accent + "&" + transform + "}"
             words[index] = tag + words[index] + r"{\rWords}"
             events.append(

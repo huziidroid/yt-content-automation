@@ -36,7 +36,10 @@ def rerank(candidates, prompt):
             raise ValueError("Run make models to install multilingual search.")
         return
     # Cap embedding work for long recordings using the local preselection scores.
-    if len(candidates) > 480:
+    # For general discovery keep good examples across the whole recording.
+    # Topic searches retain the larger budget for rare matches.
+    cap = 480 if prompt else 240
+    if len(candidates) > cap:
         terms = set(prompt.casefold().split())
 
         def priority(c):
@@ -44,9 +47,14 @@ def rerank(candidates, prompt):
             return len(terms & words), c["score"]
 
         candidates.sort(key=priority, reverse=True)
-        for c in candidates[480:]:
+        if not prompt:
+            leaders = {}
+            for c in candidates:
+                leaders.setdefault(int(c["start"] // 90), c)
+            candidates.sort(key=lambda c: leaders[int(c["start"] // 90)] is not c)
+        for c in candidates[cap:]:
             c["score"] = 0
-        del candidates[480:]
+        del candidates[cap:]
     passages = [c["passage"] or c["visual_terms"] for c in candidates]
     embeddings = vectors(passages + ([prompt] if prompt else []))
     rows = embeddings[: len(passages)]

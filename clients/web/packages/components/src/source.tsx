@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button, Pending, Problem, Modal } from "@studio/ui";
 import { Select } from "@studio/ui/select";
+import { VoiceSelect } from "./creator-voice";
 import { send, notify, useStatus } from "@studio/core";
 import type { Video, Project, Source } from "@studio/types";
 import { clock } from "@studio/utils";
@@ -113,9 +114,14 @@ export function useOptions() {
   return {
     language: status?.settings.language || "auto",
     ratio: status?.settings.ratio || "9:16",
-    length: 30,
-    genre: "Interview",
-    limit: 10,
+    length: Number(status?.settings.length || 60),
+    genre: "Auto",
+    quality: "balanced",
+    master: false,
+    storyMode: false,
+    personalize: false,
+    fresh: false,
+    limit: Number(status?.settings.limit || 3),
     captions: true,
     captionLanguage: "source",
     theme: status?.settings.theme || "classic",
@@ -123,6 +129,7 @@ export function useOptions() {
     words: true,
     motion: status?.settings.motion || "pop",
     framing: "auto",
+    creator: "",
     editorial: status?.editorial ?? false,
     vision: false,
     speaker: true,
@@ -136,6 +143,8 @@ export function musicOptions(options: Options) {
   return {
     ...options,
     genre: "Music",
+    master: false,
+    storyMode: false,
     language: "off",
     captionLanguage: "source",
     tighten: false,
@@ -215,16 +224,29 @@ function OutputOptions({
   );
 }
 
+export function visionAvailable(
+  status: { vision?: boolean; studioVision?: boolean } | undefined,
+  quality: Options["quality"],
+) {
+  return (
+    quality !== "fast" &&
+    !!(status?.vision || (quality === "studio" && status?.studioVision))
+  );
+}
+
 export function OptionsForm({
+  silent = false,
   corrected = false,
   value,
   change,
 }: {
+  silent?: boolean;
   corrected?: boolean;
   value: Options;
   change: (o: Options) => void;
 }) {
   const status = useStatus().data;
+  const hasVision = visionAvailable(status, value.quality);
   const set = (patch: Partial<Options>) => change({ ...value, ...patch });
   return (
     <>
@@ -232,9 +254,43 @@ export function OptionsForm({
         <h3>Recording</h3>
         <div className="generate">
           <Select
+            label="Processing"
+            items={[
+              ["fast", "Fast · skip deep analysis"],
+              ["balanced", "Balanced"],
+              ["studio", "Studio · in-depth"],
+            ]}
+            value={value.quality}
+            onChange={(quality) =>
+              set({
+                quality,
+                vision:
+                  quality === "studio" &&
+                  !!(status?.vision || status?.studioVision),
+                editorial: quality !== "fast" && !!status?.editorial,
+                speaker: quality !== "fast",
+                master: quality === "studio" && value.genre !== "Music",
+              })
+            }
+          />
+          {value.quality !== "fast" &&
+            (value.editorial ||
+              value.vision ||
+              ["Sport", "Demonstration"].includes(value.genre)) && (
+              <VoiceSelect
+                value={value.creator || ""}
+                onChange={(creator) => set({ creator })}
+              />
+            )}
+          <Select
+            disabled={silent}
             label="Content"
             value={value.genre}
             items={[
+              ["Auto", "Auto-detect"],
+              "Gaming",
+              "Challenge",
+              "Commentary",
               "Interview",
               "Podcast",
               "Comedy",
@@ -264,6 +320,7 @@ export function OptionsForm({
               onChange={(language) =>
                 set({
                   language,
+                  master: language !== "off" && value.master,
                   captionLanguage: ["en", "off"].includes(language)
                     ? "source"
                     : value.captionLanguage,
@@ -281,7 +338,7 @@ export function OptionsForm({
             label="Framing"
             items={[
               ["auto", "Automatic"],
-              ["stage", "Speaker + wide shot"],
+              ["stage", "Close-up + wide shot"],
               ["fill", "Fill and crop"],
               ["blur", "Blurred background"],
               ["fit", "Fit full frame"],
@@ -334,8 +391,14 @@ export function OptionsForm({
                   items={[
                     ["source", "Original speech"],
                     ["en", "English translation"],
+                    ["roman", "Roman Hindi · Hinglish"],
                   ]}
-                  onChange={(captionLanguage) => set({ captionLanguage })}
+                  onChange={(captionLanguage) =>
+                    set({
+                      captionLanguage,
+                      storyMode: captionLanguage !== "en" && value.storyMode,
+                    })
+                  }
                 />
               )}
             {value.language !== "off" && value.captions && (
@@ -362,7 +425,60 @@ export function OptionsForm({
         </p>
       )}
       <section className="settings-block">
+        {value.captions && value.captionLanguage === "roman" && (
+          <p className="hint">
+            Converts Hindi script to Latin letters on this Mac. Check spellings
+            before export.
+          </p>
+        )}
         <h3>Editing preferences</h3>
+        {value.language !== "off" && value.captionLanguage !== "en" && (
+          <label className="switch">
+            Join interrupted stories
+            <Switch
+              checked={value.storyMode}
+              onCheckedChange={(storyMode) => set({ storyMode })}
+            />
+          </label>
+        )}
+        {value.storyMode &&
+          value.language !== "off" &&
+          value.captionLanguage !== "en" && (
+            <p className="hint">
+              Reconnect delayed replies and cut repeated lines or subscription
+              requests. Restore any cut in Pacing.
+            </p>
+          )}
+        {value.language !== "off" && (
+          <label className="switch">
+            Balance speech volume
+            <Switch
+              checked={value.master}
+              onCheckedChange={(master) => set({ master })}
+            />
+          </label>
+        )}
+        <Disclosure title="Selection preferences">
+          <label className="switch">
+            Skip kept moments from this recording
+            <Switch
+              checked={value.fresh}
+              onCheckedChange={(fresh) => set({ fresh })}
+            />
+          </label>
+          <label className="switch">
+            Learn from Keep and Reject
+            <Switch
+              checked={value.personalize}
+              onCheckedChange={(personalize) => set({ personalize })}
+            />
+          </label>
+          <p className="hint">
+            Use decisions from three or more other recordings of the same type
+            to rank openings. Turn off to ignore history. Data stays on this
+            Mac.
+          </p>
+        </Disclosure>
         {value.language !== "off" && (
           <label className="switch">
             Trim long pauses and isolated fillers
@@ -382,17 +498,19 @@ export function OptionsForm({
           !["Sport", "Demonstration"].includes(value.genre) && (
             <label className="switch">
               Local editorial review{" "}
-              {status?.editorial ? "· deeper analysis" : "· install in Models"}
+              {status?.editorial
+                ? "· titles & social captions"
+                : "· see Settings → Connectors"}
               <Switch
-                disabled={!status?.editorial}
+                disabled={value.quality === "fast" || !status?.editorial}
                 checked={value.editorial}
                 onCheckedChange={(editorial) => set({ editorial })}
               />
             </label>
           )}
-        {value.language === "hi" && status?.hindi && (
+        {["hi", "auto"].includes(value.language) && status?.hindi && (
           <label>
-            Names and terms · use heard=preferred for corrections
+            Hindi & Hinglish names · separate with commas
             <Input
               maxLength={240}
               placeholder="e.g. Riya, कीक्सी=Kixy, रील=Reel"
@@ -401,22 +519,27 @@ export function OptionsForm({
             />
           </label>
         )}
-        {["Interview", "Podcast"].includes(value.genre) &&
+        {["Auto", "Interview", "Podcast"].includes(value.genre) &&
           ["auto", "stage", "fill"].includes(value.framing) &&
           value.ratio === "9:16" && (
             <label className="switch">
               Follow the speaker{" "}
               <Switch
-                checked={value.speaker}
+                disabled={value.quality === "fast"}
+                checked={value.speaker && value.quality !== "fast"}
                 onCheckedChange={(speaker) => set({ speaker })}
               />
             </label>
           )}
         <label className="switch">
           Analyze scenes locally ·{" "}
-          {status?.vision ? "slower" : "model unavailable"}
+          {hasVision
+            ? value.quality === "studio" && status?.studioVision
+              ? "Qwen3 VL"
+              : "SmolVLM"
+            : "model unavailable"}
           <Switch
-            disabled={!status?.vision}
+            disabled={value.quality === "fast" || !hasVision}
             checked={!!value.vision}
             onCheckedChange={(vision) => set({ vision })}
           />
@@ -438,6 +561,97 @@ export function OptionsForm({
         </label>
       </section>
     </>
+  );
+}
+
+export function ClipSettings({
+  initial,
+  progress,
+  source,
+  close,
+  confirm,
+  silent = false,
+}: {
+  initial: Options;
+  progress?: string;
+  source?: string;
+  close: () => void;
+  confirm: (options: Options) => Promise<void> | void;
+  silent?: boolean;
+}) {
+  const defaults = useOptions();
+  const status = useStatus().data;
+  const [custom, change] = useState<Options | null>(null);
+  const choice = custom || initial;
+  const value = {
+    ...choice,
+    editorial: !!status?.editorial && choice.editorial,
+    vision: visionAvailable(status, choice.quality) && choice.vision,
+  };
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  async function submit() {
+    if (busy) return;
+    wait(true);
+    fail("");
+    try {
+      await confirm(silent ? musicOptions(value) : value);
+      close();
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <Modal
+      title="Clip settings"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      {source && (
+        <p className="clip-input-name" title={source}>
+          {source}
+        </p>
+      )}
+      {silent && (
+        <p>
+          Video only. Clips will use visual moments without audio or subtitles.
+        </p>
+      )}
+      <div inert={busy} className="clip-options">
+        <OptionsForm
+          value={silent ? musicOptions(value) : value}
+          change={change}
+          silent={silent}
+        />
+      </div>
+      <div className="row spread">
+        {error && (
+          <div style={{ width: "100%" }}>
+            <Problem message={error} />
+          </div>
+        )}
+        <Button disabled={busy} onClick={() => change(defaults)}>
+          Reset
+        </Button>
+        <div className="row">
+          <Button disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          <Button $primary disabled={busy} onClick={submit}>
+            {busy ? (
+              <Pending>{progress || "Starting…"}</Pending>
+            ) : source ? (
+              "Generate clips"
+            ) : (
+              "Done"
+            )}
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -493,7 +707,7 @@ export function Import({
     [error, fail] = useState(""),
     [progress, setProgress] = useState("");
   const [custom, setCustom] = useState<Options | null>(null),
-    [open, setOpen] = useState(false);
+    [open, setOpen] = useState<"settings" | "link" | File | null>(null);
   const defaults = useOptions(),
     route = useLocation();
   const options: Options = { ...defaults, ...route.state?.options, ...custom };
@@ -502,7 +716,7 @@ export function Import({
   useEffect(() => () => controller.current?.abort(), []);
   const file = useRef<HTMLInputElement>(null);
   const busy = !!progress || locked;
-  async function start(recording?: File) {
+  async function start(options: Options, recording?: File) {
     if (busy) return;
     const request = new AbortController();
     controller.current = request;
@@ -539,8 +753,6 @@ export function Import({
         if (!request.signal.aborted)
           navigate("/projects/" + p.id, { state: { options } });
       }
-    } catch (e) {
-      fail((e as Error).message);
     } finally {
       setProgress("");
       onBusy?.(false);
@@ -558,7 +770,7 @@ export function Import({
       onDrop={(e) => {
         e.preventDefault();
         setDrag(false);
-        if (e.dataTransfer.files[0]) void start(e.dataTransfer.files[0]);
+        if (!busy && e.dataTransfer.files[0]) setOpen(e.dataTransfer.files[0]);
       }}
     >
       <Input
@@ -568,7 +780,8 @@ export function Import({
         aria-label="Select recording"
         accept="video/*,.mkv,.ogv"
         onChange={(e) => {
-          if (e.target.files?.[0]) void start(e.target.files[0]);
+          if (e.target.files?.[0]) setOpen(e.target.files[0]);
+          e.target.value = "";
         }}
       />
       <div className="source-entry">
@@ -577,7 +790,14 @@ export function Import({
             className="url"
             onSubmit={(e) => {
               e.preventDefault();
-              void start();
+              if (
+                !URL.canParse(url.trim()) ||
+                !url.trim().startsWith("https://")
+              ) {
+                fail("Paste a YouTube link or a public HTTPS video URL.");
+                return;
+              }
+              setOpen("link");
             }}
           >
             <Link2 />
@@ -607,7 +827,7 @@ export function Import({
           onClick={() => file.current?.click()}
         >
           <Upload size={16} />
-          {drag ? "Drop to start" : "Upload video"}
+          {drag ? "Drop to configure" : "Upload video"}
         </Button>
       </div>
       {studio && (
@@ -626,7 +846,7 @@ export function Import({
             set={(patch) => setCustom({ ...options, ...patch })}
           />
         )}
-        <Button disabled={busy} onClick={() => setOpen(true)}>
+        <Button disabled={busy} onClick={() => setOpen("settings")}>
           <SlidersHorizontal size={16} />
           Clip settings
         </Button>
@@ -643,12 +863,12 @@ export function Import({
           </p>
           <p className="hint">
             {pid
-              ? "Choose the original recording to start."
+              ? "Choose the original recording to review clip settings."
               : "Videos are downloaded and clipped on this Mac. Only use videos you have permission to download and edit."}
           </p>
         </>
       )}
-      {progress && (
+      {!open && progress && (
         <div className="row progress-note" role="status">
           <Pending>{progress}</Pending>
         </div>
@@ -659,15 +879,23 @@ export function Import({
         </div>
       )}
       {open && (
-        <Modal title="Clip settings" close={() => setOpen(false)}>
-          <OptionsForm value={options} change={setCustom} />
-          <div className="row spread">
-            <Button onClick={() => setCustom(null)}>Reset</Button>
-            <Button $primary onClick={() => setOpen(false)}>
-              Done
-            </Button>
-          </div>
-        </Modal>
+        <ClipSettings
+          progress={progress}
+          initial={options}
+          source={
+            open instanceof File
+              ? open.name
+              : open === "link"
+                ? url.trim()
+                : undefined
+          }
+          close={() => setOpen(null)}
+          confirm={async (next) => {
+            setCustom(next);
+            if (open !== "settings")
+              await start(next, open instanceof File ? open : undefined);
+          }}
+        />
       )}
     </div>
   );

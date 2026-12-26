@@ -8,6 +8,7 @@ STEPS = {
     "download": ["fetch", "inspect", "proxy"],
     "import": ["inspect", "proxy"],
     "clip": ["signals", "transcript", "rank", "previews"],
+    "preview": ["revision"],
     "export": ["encode", "validate"],
 }
 
@@ -17,6 +18,18 @@ class StudioRun:
     @workflow.run
     async def run(self, job: str, kind: str):
         try:
+            if kind == "publish":
+                while True:
+                    delay = await workflow.execute_activity(
+                        "publish_step",
+                        job,
+                        task_queue=workflow.info().task_queue + "-uploads",
+                        start_to_close_timeout=timedelta(minutes=30),
+                        retry_policy=RetryPolicy(maximum_attempts=3),
+                    )
+                    if not delay:
+                        return
+                    await workflow.sleep(delay)
             if kind == "external":
                 while True:
                     status = await workflow.execute_activity(

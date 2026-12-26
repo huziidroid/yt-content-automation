@@ -29,6 +29,11 @@ test("Try a real opening, restore the original, undo the change", async ({
   test.skip(!project, "Supply a test project with multiple sentence starts.");
   const path = "/projects/" + project;
   await page.goto(path);
+  await page
+    .getByRole("button", { name: /Clip details/ })
+    .first()
+    .click();
+  await page.getByRole("tab", { name: "Openings" }).click();
   await page.getByRole("link", { name: "Try another opening" }).first().click();
   const opening = page.getByRole("combobox", { name: "Opening", exact: true });
   const start = page.locator(".bounds [role=slider]").first();

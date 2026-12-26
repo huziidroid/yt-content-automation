@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 PY = .venv/bin/python
-.PHONY: setup infra migrate models dev api web worker check test benchmark ui stop types backup
+.PHONY: setup infra migrate models dev api web worker check test benchmark ui stop types backup studio-vision
 
 setup:
 	cd backend && uv sync --frozen
@@ -13,6 +13,8 @@ migrate: infra
 models:
 	cd backend && $(PY) -m app.modules.runtime.install && $(PY) -m app.modules.runtime.local_models
 	cd backend && uv run --no-project --python 3.12 --with torch==2.8.0 --with onnx==1.19.1 --with onnxruntime==1.32.0 python scripts/install_speaker.py
+studio-vision:
+	cd backend && $(PY) -c 'from app.modules.runtime.local_models import STUDIO_VISION; STUDIO_VISION.install()'
 api:
 	cd backend && .venv/bin/uvicorn app.entrypoints.api.main:app --host 127.0.0.1 --port 8310 --timeout-graceful-shutdown 2
 worker:

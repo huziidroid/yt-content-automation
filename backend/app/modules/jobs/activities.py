@@ -21,6 +21,7 @@ LABELS = {
     "transcript": "Transcribing locally",
     "rank": "Choosing moments",
     "previews": "Building previews",
+    "revision": "Updating clip preview",
     "encode": "Rendering revision",
     "validate": "Verifying video and audio",
 }
@@ -142,6 +143,10 @@ async def execute(job_id, step, token):
         job = db.get(Job, job_id, with_for_update=True)
         if job.state == "cancelled" or job.token != token:
             shutil.rmtree(log / token, ignore_errors=True)
+            if job.state == "cancelled" and step == "previews":
+                for preview in log.glob("preview-*"):
+                    with contextlib.suppress(OSError):
+                        preview.unlink()
             return "cancelled"
         if job.state in TERMINAL:
             return job.state

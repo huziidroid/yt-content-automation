@@ -6,6 +6,22 @@ Start with [Kixy’s public Shorts workflow](https://kixy.ai/tools/youtube-short
 
 The implementation order was selection first, finishing controls second, then source support and audience feedback. All processing uses the existing local Temporal workflow and PostgreSQL. The optional cloud providers play no role in this path.
 
+## Clip titles, captions and thumbnails
+
+The preview activity builds the post after the final cut passes inspection. It reads words on the retained timeline, including the ending, even if burned-in captions are off. With visual analysis enabled, a clip with fewer than eight words also gets a three-frame description at 15%, 50% and 85% of the retained timeline. The description is an estimate. Check names, claims and predictions before sharing. Missing models, rejected copy and Fast mode can produce source excerpts or a plain still. A post describes the automatic draft and stays separate from timed subtitles and later manual revisions.
+
+The grid uses a 360-pixel-wide poster. The full JPEG is 1080 pixels wide, uses the same layout as the preview and excludes the added subtitle layer. A local receipt lets a retry reuse successful posts when the preview, text, edit and writer inputs still match.
+
+The Post tab shows ranked title options. The leading title drives the cover. Choosing another title for copying does not change the saved clip. The YouTube caption summarizes the edit, Reels uses a narrative and TikTok favors a short hook. If a platform rewrite fails the checks, Reels pairs the title with the summary and TikTok uses a supported headline. Distinct strings do not necessarily mean three original rewrites. Scores help order alternatives and do not predict views.
+
+Teach a creator voice in Clip details → Post. The profile stores features and digests from up to twenty different examples. It captures length, question preference, direct address, emphasis, line breaks and template choice. Select it in Clip settings to apply it to future runs. The worker snapshots the profile at ranking so preview retries use the same style. Removing a voice leaves prior jobs intact. See [the local benchmark](automatic/posts.md).
+
+## Confirming and saving clips
+
+Get clips opens a local settings dialog before submitting any URL, selected file or Explore result. New requests default to Balanced, automatic content and language, 60 seconds, up to three clips, vertical format, automatic framing and animated Classic subtitles in the original language. Explicit app preferences and existing project settings take precedence. Known video-only inputs disable speech options.
+
+Saving an edit linked to a draft records an immutable revision and queues a Temporal preview job inside the same PostgreSQL transaction. The editor and kept exports use the saved revision immediately. A successful render publishes a new preview and cover only if the job is still current. Retry a failed preview from the queue. Original media, generated preview artifacts and earlier revisions remain available. A manual edit updates playback and framing. Generated social copy still describes the automatic selection and should be checked after a substantial trim.
+
 ## Selection
 
 | Priority | Research | Design decision |

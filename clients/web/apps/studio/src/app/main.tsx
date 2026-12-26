@@ -5,6 +5,7 @@ import {
   Routes,
   Route,
   NavLink,
+  Navigate,
   Link,
   useLocation,
 } from "react-router";
@@ -20,7 +21,6 @@ import {
   Layers3,
   Settings2,
   Cpu,
-  ListVideo,
   ChevronRight,
   PanelLeft,
   X,
@@ -39,9 +39,6 @@ import { Home, Projects } from "@studio/components/home";
 import "@fontsource-variable/inter";
 import "@studio/ui/studio.css";
 
-const Queue = lazy(() =>
-  import("@studio/components/system").then((m) => ({ default: m.Queue })),
-);
 const System = lazy(() =>
   import("@studio/components/system").then((m) => ({ default: m.System })),
 );
@@ -74,12 +71,8 @@ const links = [
     ],
   },
   {
-    section: "System",
-    items: [
-      ["/queue", "Queue", ListVideo],
-      ["/models", "Models", Cpu],
-      ["/settings", "Settings", Settings2],
-    ],
+    section: "Workspace",
+    items: [["/settings", "Settings", Settings2]],
   },
 ] as const;
 
@@ -93,7 +86,11 @@ function App() {
     ? "Video editor"
     : pathname.startsWith("/projects/")
       ? "Review"
-      : links.flatMap((x) => [...x.items]).find((x) => x[0] === pathname)?.[1];
+      : pathname.startsWith("/settings")
+        ? "Settings"
+        : links
+            .flatMap((x) => [...x.items])
+            .find((x) => x[0] === pathname)?.[1];
   const notice = useNotice((s) => s.text);
   useEffect(() => {
     if (!notice) return;
@@ -131,12 +128,11 @@ function App() {
               <NavLink end={path === "/"} key={path} to={path}>
                 <Icon />
                 {title}
-                {path === "/queue" && count > 0 && <b>{count}</b>}
               </NavLink>
             ))}
           </nav>
         ))}
-        <Link className="device" to="/models">
+        <Link className="device" to="/settings/system">
           <div className="row">
             <Cpu />
             M3 Pro <i className={status?.worker ? "online" : ""} />
@@ -166,7 +162,7 @@ function App() {
             {title}
           </div>
           <div className="row">
-            <Link to="/queue" className="row status">
+            <Link to="/settings/queue" className="row status">
               <i className={status?.worker ? "online" : ""} />
               {status?.worker
                 ? count
@@ -189,10 +185,16 @@ function App() {
               <Route path="/projects/:id/edit" element={<Editor />} />
               <Route path="/explore" element={<Explore />} />
               <Route path="/saved" element={<Explore saved />} />
-              <Route path="/queue" element={<Queue />} />
+              <Route
+                path="/queue"
+                element={<Navigate replace to="/settings/queue" />}
+              />
               <Route path="/templates" element={<Templates />} />
-              <Route path="/models" element={<System models />} />
-              <Route path="/settings" element={<System />} />
+              <Route
+                path="/models"
+                element={<Navigate replace to="/settings/connectors#models" />}
+              />
+              <Route path="/settings/:section?" element={<System />} />
             </Routes>
           </Suspense>
         </div>

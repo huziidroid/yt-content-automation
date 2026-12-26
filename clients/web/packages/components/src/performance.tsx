@@ -101,7 +101,7 @@ export function Performance({ source }: { source: string }) {
   if (status.isLoading || isLoading) return <Loading />;
   if (!status.data?.youtube)
     return (
-      <Link className="textlink" to="/settings#youtube">
+      <Link className="textlink" to="/settings/connectors#youtube">
         Connect YouTube for public video stats
       </Link>
     );

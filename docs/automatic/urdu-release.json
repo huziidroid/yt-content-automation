@@ -1,0 +1,84 @@
+{
+  "options": {
+    "language": "auto",
+    "quality": "studio",
+    "storyMode": true,
+    "fresh": false,
+    "personalize": false,
+    "master": true,
+    "genre": "Auto",
+    "length": 49,
+    "limit": 2,
+    "theme": "spotlight",
+    "tighten": true,
+    "captionLanguage": "source",
+    "captions": true,
+    "words": true,
+    "prompt": "",
+    "speaker": true,
+    "ratio": "9:16",
+    "motion": "pulse",
+    "framing": "auto",
+    "editorial": true,
+    "vision": true,
+    "vocabulary": "",
+    "corrected": []
+  },
+  "results": [
+    {
+      "source": "ecd9e8b56e50",
+      "seconds": 873.85,
+      "audio": true,
+      "transcriptSeconds": 0.01,
+      "rankSeconds": 29.22,
+      "previewsSeconds": 14.45,
+      "outputs": [
+        {
+          "start": 103.95,
+          "end": 153.32,
+          "seconds": 49.38,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "fill",
+          "genre": "Commentary",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 0,
+          "peakDelay": 22.05,
+          "openingQuote": false
+        },
+        {
+          "start": 458.46,
+          "end": 497.46,
+          "seconds": 39.0,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "fill",
+          "genre": "Commentary",
+          "checks": [],
+          "status": "Checked",
+          "cuts": 0,
+          "peakDelay": 28.54,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    }
+  ],
+  "peakRSS": 4757061632,
+  "summary": {
+    "sources": 1,
+    "outputs": 2,
+    "portrait": 2,
+    "withAudio": 2,
+    "captioned": 2,
+    "automaticChecksPassed": 2,
+    "openingQuotes": 0,
+    "overlapOverTwoSeconds": 0,
+    "medianSeconds": 44.19,
+    "sourceMinutes": 14.6,
+    "rankAndRenderSeconds": 43.67
+  }
+}

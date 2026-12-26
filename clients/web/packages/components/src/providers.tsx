@@ -221,7 +221,7 @@ export function ProviderTools({ p, drafts }: { p: Detail; drafts: Draft[] }) {
     try {
       if (quote) {
         await send("/providers/quotes/" + quote.id + "/approve");
-        navigate("/queue");
+        navigate("/settings/queue");
       } else
         preview(
           await send<Quote>("/providers/quotes", {
@@ -296,7 +296,7 @@ export function ProviderTools({ p, drafts }: { p: Detail; drafts: Draft[] }) {
           {!quote && error && <Problem message={error} />}
         </>
       ) : (
-        <Link className="textlink" to="/models">
+        <Link className="textlink" to="/settings/connectors#models">
           Connect Gemini or a video provider →
         </Link>
       )}

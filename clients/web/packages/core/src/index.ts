@@ -1,8 +1,8 @@
-import { useQuery, QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { http } from "@studio/api";
-import type { Status, Project, Job, Library } from "@studio/types";
+import type { Status, Project, Job, Library, Video } from "@studio/types";
 
 export const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 2500 } },
@@ -15,6 +15,38 @@ export function useData<T>(path: string, interval?: number) {
     refetchInterval: interval,
   });
 }
+type ExplorePage = {
+  items: Video[];
+  nextCursor?: string | null;
+  stale: boolean;
+  updated: string;
+};
+
+export function restartExplore(path: string) {
+  return client.resetQueries({ queryKey: [path, "pages"], exact: true });
+}
+
+export function useExplore(path: string) {
+  return useInfiniteQuery({
+    queryKey: [path, "pages"],
+    enabled: Boolean(path),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }) =>
+      (
+        await http.get<ExplorePage>(path, {
+          signal,
+          params: pageParam ? { cursor: pageParam } : undefined,
+        })
+      ).data,
+    getNextPageParam: ({ nextCursor }, _pages, _last, previous) =>
+      nextCursor && !previous.includes(nextCursor) ? nextCursor : undefined,
+    // Reopening a preview or focusing the tab should not replay every search page.
+    staleTime: 3600000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
 export const useStatus = () => useData<Status>("/status", 10000);
 export const useProjects = () => useData<Project[]>("/projects");
 export const useJobs = () => useData<Job[]>("/jobs", 8000);
@@ -50,6 +82,12 @@ export async function send<T = unknown>(
     url: path,
     data,
     method,
+    timeout:
+      data instanceof FormData
+        ? 30 * 60_000
+        : path.endsWith("/instagram/connect")
+          ? 240_000
+          : 120_000,
     onUploadProgress: (e) => progress?.(Math.round((e.progress || 0) * 100)),
   });
   refresh();

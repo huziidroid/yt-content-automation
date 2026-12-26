@@ -20,12 +20,15 @@ DEPENDENT = re.compile(
 )
 
 
-def openings(group):
+def openings(group, extended=False):
     """Offer only real sentence starts that leave the original payoff intact."""
     options = []
+    horizon = (
+        min(18, max(8, (group[-1]["end"] - group[0]["start"]) * 0.4)) if extended and group else 8
+    )
     for prior, cue in zip(group, group[1:]):
         offset = cue["start"] - group[0]["start"]
-        if offset > 8 or group[-1]["end"] - cue["start"] < 8:
+        if offset > horizon or group[-1]["end"] - cue["start"] < 8:
             break
         text = cue["text"].lstrip(" ->").strip()
         if not sentence_end(prior["text"]) or prior["text"].rstrip().endswith("?"):
@@ -39,7 +42,7 @@ def openings(group):
             continue
         start = round(cue["start"], 3)
         options.append(dict(start=start, text=text[:100]))
-    return sorted(options, key=lambda o: not HOOK.search(o["text"]))[:2]
+    return sorted(options, key=lambda o: not HOOK.search(o["text"]))[: 4 if extended else 2]
 
 
 def arc(group, clean):
@@ -78,12 +81,17 @@ def arc(group, clean):
         score += 5
     else:
         kind = "Statement"
+    ending = group[-1]["text"]
+    for earlier in reversed(group[:-1]):
+        if sentence_end(earlier["text"]) or len(ending) >= 140:
+            break
+        ending = earlier["text"] + " " + ending
     return score, dict(
         kind=kind,
         alternatives=openings(group),
         opening=opening[:150],
         turn=pivot["text"][:140] if pivot else "",
-        ending=group[-1]["text"][-140:],
+        ending=ending[-140:],
         hook="Question"
         if "?" in opening
         else "Specific opening"
@@ -105,8 +113,34 @@ def visual(frames):
 
 def sentence_end(text):
     # Some Hindi ASR results omit punctuation. Treat common sentence-final verbs as soft breaks.
+    if text.rstrip().endswith(("...", "…", "..")):
+        return False
     return text.rstrip().endswith(
-        (".", "!", "?", "।", " है", " हैं", " था", " थी", " थे", " गया", " गए", " गई", " होगा")
+        (
+            ".",
+            "!",
+            "?",
+            "।",
+            "۔",
+            "؟",
+            " ہے",
+            " ہیں",
+            " تھا",
+            " تھی",
+            " تھے",
+            " گیا",
+            " گئی",
+            " گئے",
+            " है",
+            " हैं",
+            " था",
+            " थी",
+            " थे",
+            " गया",
+            " गए",
+            " गई",
+            " होगा",
+        )
     )
 
 

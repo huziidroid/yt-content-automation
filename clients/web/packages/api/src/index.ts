@@ -9,6 +9,9 @@ http.interceptors.response.use(
     if (!status)
       message =
         "Can’t reach Reel Studio. Check that the local API is running and try again.";
+    else if (status === 503 && error.config?.url?.startsWith("/explore?"))
+      message =
+        "The video source is unavailable. Check your connection and try again.";
     else if (status >= 500)
       message =
         "The local service couldn’t finish this request. Retry once, then check the processing queue.";
@@ -17,8 +20,12 @@ http.interceptors.response.use(
     else if (status === 429)
       message =
         "The service has reached its request limit. Wait a few minutes and retry.";
-    throw new Error(
-      message || "Couldn’t save this change. Review the fields and try again.",
+    throw Object.assign(
+      new Error(
+        message ||
+          "Couldn’t save this change. Review the fields and try again.",
+      ),
+      { status },
     );
   },
 );

@@ -1,3 +1,5 @@
+import { SoundPanel, Voiceover } from "./audio";
+import { Switch } from "@studio/ui/shadcn/switch";
 import { Range } from "@studio/ui";
 import { Button as Action } from "@studio/ui/shadcn/button";
 import { Input } from "@studio/ui/shadcn/input";
@@ -46,6 +48,7 @@ function WordCaption({
     times.every(
       (t, k) => t >= cue.start && t < cue.end && (!k || t > times[k - 1]),
     );
+  if (measured && time < times[0]) return null;
   const i = measured
     ? Math.max(0, times.filter((t) => t <= time).length - 1)
     : Math.floor(((time - cue.start) * words.length) / (cue.end - cue.start));
@@ -65,6 +68,13 @@ function WordCaption({
             }
             style={{
               display: "inline-block",
+              ...(theme === "spotlight" && motion !== "none"
+                ? {
+                    textTransform: "uppercase",
+                    fontSize:
+                      "min(1em," + 104.7 / Math.max(1, w.length) + "cqw)",
+                  }
+                : {}),
               whiteSpace: "pre",
               color:
                 i === group + j
@@ -80,21 +90,41 @@ function WordCaption({
     </>
   );
 }
+function cameraCenter(edit: Edit, time: number) {
+  let x = edit.x;
+  for (const point of edit.focus || []) {
+    if (point.time > time) break;
+    if (point.glide && point.time > edit.start && time - point.time < 0.38)
+      return x + ((point.x - x) * (time - point.time)) / 0.38;
+    x = point.x;
+  }
+  return x;
+}
+
 export function Editor() {
   const { id } = useParams();
   const [params] = useSearchParams();
-  const rid = params.get("revision"),
-    did = params.get("draft");
   const project = useData<Detail>("/projects/" + id);
-  const draft = project.data?.drafts.find((d) => d.id === did);
+  if (project.error) return <Empty>Could not load this project.</Empty>;
+  if (!project.data) return <Loading />;
+  return <LoadEdit key={id + params.toString()} data={project.data} />;
+}
+
+function LoadEdit({ data }: { data: Detail }) {
+  const id = data.id;
+  const [params] = useSearchParams();
+  const did = params.get("draft");
+  const draft = data.drafts.find((d) => d.id === did);
+  // Pin history for this editing session. Background refreshes must not discard unsaved work.
+  const [rid] = useState(() => params.get("revision") || draft?.info.revision);
   const revision = useData<Revision>(rid ? "/revisions/" + rid : "");
   const transcript = useData<Cue[]>(
     rid
       ? ""
       : "/projects/" + id + "/transcript" + (draft ? "?job=" + draft.job : ""),
   );
-  const m = project.data?.media;
-  if (project.data && !m)
+  const m = data.media;
+  if (data && !m)
     return (
       <Empty>
         <Link className="textlink" to={"/projects/" + id}>
@@ -102,18 +132,13 @@ export function Editor() {
         </Link>
       </Empty>
     );
-  if (project.error || revision.error || transcript.error)
+  if (revision.error || transcript.error)
     return <Empty>Could not load this edit.</Empty>;
-  if (
-    !m ||
-    !project.data ||
-    (rid && !revision.data) ||
-    (!rid && !transcript.data)
-  )
+  if (!m || (rid && !revision.data) || (!rid && !transcript.data))
     return <Loading />;
   if (did && !draft) return <Empty>Unknown clip</Empty>;
   const cut = params.has("cut")
-    ? project.data.cuts?.[Number(params.get("cut"))]
+    ? data.cuts?.[Number(params.get("cut"))]
     : undefined;
   if (params.has("cut") && (!cut || cut.end > m.duration))
     return (
@@ -122,8 +147,26 @@ export function Editor() {
       </Empty>
     );
   const info = draft?.info;
+  const requested = params.get("opening");
+  const chosen = info?.story?.alternatives?.find(
+    (option) =>
+      String(option.start) === requested &&
+      option.start >= info.start &&
+      option.start < info.end - 0.1 &&
+      !info.cuts?.some((c) => c.start <= option.start && c.end > option.start),
+  );
+
+  const sound = {
+    bed: "",
+    bedVolume: 20,
+    duck: true,
+    denoise: false,
+    voice: "",
+    sweep: false,
+  };
   const initial: Edit = revision.data?.edit
     ? ({
+        ...sound,
         ...revision.data.edit,
         theme: revision.data.edit.theme ?? "classic",
         cuts: revision.data.edit.cuts ?? [],
@@ -131,7 +174,8 @@ export function Editor() {
         motion: revision.data.edit.motion ?? "none",
       } as Edit)
     : {
-        start: info?.start ?? cut?.start ?? 0,
+        ...sound,
+        start: chosen?.start ?? info?.start ?? cut?.start ?? 0,
         end: info?.end ?? cut?.end ?? m.duration,
         ratio: info?.ratio ?? "9:16",
         layout: info?.layout ?? "fit",
@@ -140,18 +184,26 @@ export function Editor() {
         theme: info?.theme ?? "classic",
         cuts: info?.cuts ?? [],
         volume: 100,
-        headline: "",
+        headline:
+          chosen && chosen.start !== info?.start ? "" : (info?.headline ?? ""),
         motion: info?.motion ?? "none",
         captions: info?.captions ?? "off",
         color: "white",
-        size: 18,
-        position: "bottom",
+        size: info?.size ?? 18,
+        position: info?.position ?? "bottom",
+        master: info?.master ?? false,
+        pushIn: info?.pushIn ?? false,
         cues: transcript.data || [],
       };
   return (
     <Workspace
-      key={rid || did || params.get("cut") || id}
-      project={project.data}
+      key={
+        rid ||
+        (did && did + ":" + (chosen?.start ?? "")) ||
+        params.get("cut") ||
+        id
+      }
+      project={data}
       recording={m}
       draft={did || revision.data?.draft || null}
       initial={initial}
@@ -189,7 +241,19 @@ function Workspace({
   useEffect(() => {
     const v = video.current,
       canvas = stack.current;
-    if (!v || !canvas || !["stack", "blur", "stage"].includes(edit.layout))
+    if (
+      !v ||
+      !canvas ||
+      ![
+        "stack",
+        "blur",
+        "stage",
+        "reaction",
+        "slides",
+        "night",
+        "action",
+      ].includes(edit.layout)
+    )
       return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -197,14 +261,98 @@ function Workspace({
     let frameId = 0;
     const draw = () => {
       if (v.readyState < 2) return;
+      if (edit.layout === "slides") {
+        const w = canvas.width,
+          h = canvas.height,
+          top = Math.round(h * 0.2) * 2;
+        const col = v.videoWidth / 4,
+          half = v.videoHeight / 2;
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, w, h);
+        const scale = Math.max(w / 2 / col, top / half);
+        const sw = w / 2 / scale,
+          sh = top / scale;
+        for (const i of [0, 1]) {
+          ctx.drawImage(
+            v,
+            (edit.x < 50 ? 0 : 3 * col) + (col - sw) / 2,
+            i * half + (half - sh) / 2,
+            sw,
+            sh,
+            (i * w) / 2,
+            0,
+            w / 2,
+            top,
+          );
+        }
+        const fit = Math.min(w / (3 * col), (h - top) / v.videoHeight);
+        ctx.drawImage(
+          v,
+          edit.x < 50 ? col : 0,
+          0,
+          3 * col,
+          v.videoHeight,
+          (w - 3 * col * fit) / 2,
+          h - v.videoHeight * fit,
+          3 * col * fit,
+          v.videoHeight * fit,
+        );
+        return;
+      }
+      if (edit.layout === "reaction") {
+        const w = canvas.width,
+          h = canvas.height,
+          top = h * 0.6;
+        const cover = (
+          x: number,
+          y: number,
+          width: number,
+          height: number,
+          dy: number,
+          dh: number,
+        ) => {
+          const scale = Math.max(w / width, dh / height);
+          ctx.drawImage(
+            v,
+            x + (width - w / scale) / 2,
+            y + (height - dh / scale) / 2,
+            w / scale,
+            dh / scale,
+            0,
+            dy,
+            w,
+            dh,
+          );
+        };
+        const gameWidth = Math.min(v.videoWidth, (w * v.videoHeight) / top);
+        const gameLeft = Math.min(
+          v.videoWidth - gameWidth,
+          v.videoWidth * 0.38,
+        );
+        cover(
+          edit.x < 50 ? gameLeft : v.videoWidth - gameWidth - gameLeft,
+          0,
+          gameWidth,
+          v.videoHeight,
+          0,
+          top,
+        );
+        cover(
+          edit.x < 50 ? 0 : v.videoWidth * 0.56,
+          v.videoHeight * 0.44,
+          v.videoWidth * 0.44,
+          v.videoHeight * 0.56,
+          top,
+          h - top,
+        );
+        return;
+      }
       if (edit.layout === "stage") {
         const width = canvas.width,
           height = canvas.height;
         const lower = Math.round(height / 6) * 2,
           upper = height - lower;
-        const x =
-          edit.focus.filter((point) => point.time <= v.currentTime).at(-1)?.x ??
-          edit.x;
+        const x = cameraCenter(edit, v.currentTime);
         const scale = Math.max(width / v.videoWidth, upper / v.videoHeight);
         const w = width / scale,
           h = upper / scale;
@@ -229,6 +377,46 @@ function Workspace({
         const fw = v.videoWidth * fit,
           fh = v.videoHeight * fit;
         ctx.drawImage(v, (width - fw) / 2, upper + (lower - fh) / 2, fw, fh);
+        return;
+      }
+      if (edit.layout === "night" || edit.layout === "action") {
+        const w = canvas.width,
+          h = canvas.height,
+          fill = Math.max(w / v.videoWidth, h / v.videoHeight);
+        const active = Math.min(
+          h,
+          Math.round(w * (edit.layout === "night" ? 0.61 : 0.48)) * 2,
+        );
+        const zoom = Math.max(w / v.videoWidth, active / v.videoHeight);
+        const sw = w / zoom,
+          sh = active / zoom;
+        ctx.filter = "blur(12px) brightness(65%)";
+        ctx.drawImage(
+          v,
+          (w - v.videoWidth * fill) / 2,
+          (h - v.videoHeight * fill) / 2,
+          v.videoWidth * fill,
+          v.videoHeight * fill,
+        );
+        ctx.filter = edit.layout === "night" ? "url(#game-exposure)" : "none";
+        ctx.drawImage(
+          v,
+          Math.max(
+            0,
+            Math.min(
+              v.videoWidth - sw,
+              (cameraCenter(edit, v.currentTime) * v.videoWidth) / 100 - sw / 2,
+            ),
+          ),
+          (v.videoHeight - sh) / 2,
+          sw,
+          sh,
+          0,
+          (h - active) / 2,
+          w,
+          active,
+        );
+        ctx.filter = "none";
         return;
       }
       if (edit.layout === "blur") {
@@ -276,9 +464,10 @@ function Workspace({
       v.cancelVideoFrameCallback(frameId);
       v.removeEventListener("seeked", draw);
     };
-  }, [edit.layout, edit.ratio, edit.x, edit.focus]);
+  }, [edit.layout, edit.ratio, edit.x, edit.focus, edit.start]);
   const [playing, play] = useState(false),
     [time, tick] = useState(initial.start);
+  const [audioBusy, setAudioBusy] = useState("");
   const [modal, show] = useState(""),
     [name, rename] = useState(""),
     [saving, setSaving] = useState(false);
@@ -306,8 +495,7 @@ function Workspace({
   const ratio =
     edit.ratio === "9:16" ? 9 / 16 : edit.ratio === "1:1" ? 1 : 4 / 5;
   const fraction = (ratio * m.height) / m.width;
-  const focus =
-    (edit.focus || []).filter((k) => k.time <= time).at(-1)?.x ?? edit.x;
+  const focus = cameraCenter(edit, time);
   const x =
     fraction >= 1
       ? 50
@@ -361,6 +549,7 @@ function Workspace({
     if (!dirty.current) return;
     const id = setTimeout(() => {
       try {
+        if (!dirty.current) return;
         localStorage.setItem(cutKey, JSON.stringify(timeline));
         dirty.current = false;
       } catch {
@@ -387,7 +576,14 @@ function Workspace({
   }
   function updateCue(i: number, patch: Partial<Cue>) {
     const cues = [...edit.cues];
-    cues[i] = { ...cues[i], ...patch, words: [] };
+    const old = cues[i];
+    const next = { ...old, ...patch };
+    const sameTiming =
+      next.start === old.start &&
+      next.end === old.end &&
+      next.text.trim().split(/\s+/).length ===
+        old.text.trim().split(/\s+/).length;
+    cues[i] = { ...next, words: sameTiming ? old.words : [] };
     change({ cues });
   }
   function toggle() {
@@ -422,7 +618,7 @@ function Workspace({
         seek(edit.end);
         return;
       }
-      if (performance.now() - last > 90) {
+      if (performance.now() - last > (edit.captions === "word" ? 30 : 90)) {
         tick(v.currentTime);
         last = performance.now();
       }
@@ -430,7 +626,37 @@ function Workspace({
     }
     step();
     return () => cancelAnimationFrame(id);
-  }, [playing, edit.end, edit.cuts]);
+  }, [playing, edit.end, edit.cuts, edit.captions]);
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !edit.pushIn || edit.layout !== "fill") return;
+    let id = 0;
+    function updateZoom() {
+      if (!v) return;
+      const now = v.currentTime;
+      const skipped = edit.cuts.reduce(
+        (sum, c) => sum + Math.max(0, Math.min(now, c.end) - c.start),
+        0,
+      );
+      const progress = Math.max(
+        0,
+        Math.min(1, (now - edit.start - skipped) / 3),
+      );
+      v.style.transform = `scale(${1.03 - 0.03 * Math.cos(Math.PI * progress)})`;
+      if (playing && progress < 1) id = requestAnimationFrame(updateZoom);
+    }
+    function draw() {
+      cancelAnimationFrame(id);
+      updateZoom();
+    }
+    draw();
+    v.addEventListener("seeked", draw);
+    return () => {
+      cancelAnimationFrame(id);
+      v.removeEventListener("seeked", draw);
+      v.style.transform = "";
+    };
+  }, [edit.pushIn, edit.layout, edit.cuts, edit.start, playing]);
   const [help, setHelp] = useState(false);
   const [playbackError, setPlaybackError] = useState("");
   const [loading, buffer] = useState(true);
@@ -443,7 +669,7 @@ function Workspace({
         e.altKey ||
         e.defaultPrevented ||
         target.closest(
-          "input, textarea, select, [role=dialog], [role=slider], [role=combobox], [role=listbox], [role=menu], [contenteditable=true]",
+          "audio, video, input, textarea, select, [role=dialog], [role=slider], [role=combobox], [role=listbox], [role=menu], [contenteditable=true]",
         )
       )
         return;
@@ -481,11 +707,21 @@ function Workspace({
             "/projects/" + project.id + "/revisions",
             { name, edit, draft },
           );
+          if (current.current === timeline) {
+            dirty.current = false;
+            restore(false);
+            localStorage.removeItem(cutKey);
+          }
           if (modal === "Export") {
             await send<Job>("/revisions/" + rev.id + "/export");
             notify("Export queued");
-            navigate("/queue");
-          } else notify("Revision saved in project history");
+            navigate("/settings/queue");
+          } else
+            notify(
+              draft
+                ? "Clip saved. Updating the project preview…"
+                : "Revision saved in project history",
+            );
         }
         show("");
       } catch (e) {
@@ -496,10 +732,13 @@ function Workspace({
     });
   }
   function open(label: string) {
+    if (audioBusy) return;
     rename(
       label === "Template"
         ? "My template"
-        : project.title.slice(0, 60) + " · " + clock(edit.start),
+        : sourceDraft?.socialCaption
+          ? sourceDraft.title
+          : project.title.slice(0, 60) + " · " + clock(edit.start),
     );
     fail("");
     show(label);
@@ -507,24 +746,34 @@ function Workspace({
   const transcriptLines = useMemo(
     () => (
       <div className="lines">
-        {edit.cues.map((c, i) => (
-          <Action
-            variant="ghost"
-            key={i}
-            aria-current={activeCue === i ? "time" : undefined}
-            className={
-              (i === activeCue || i === selected ? "line on" : "line") +
-              (c.end <= edit.start || c.start >= edit.end ? " muted" : "")
-            }
-            onClick={() => {
-              setSelected(i);
-              seek(c.start);
-            }}
-          >
-            <time>{clock(c.start)}</time>
-            <span dir="auto">{c.text}</span>
-          </Action>
-        ))}
+        {edit.cues.map((c, i) => {
+          const removed = edit.cuts.some(
+            (cut) => c.start >= cut.start && c.end <= cut.end,
+          );
+          return (
+            <Action
+              variant="ghost"
+              key={i}
+              aria-current={activeCue === i ? "time" : undefined}
+              className={
+                (i === activeCue || i === selected ? "line on" : "line") +
+                (removed || c.end <= edit.start || c.start >= edit.end
+                  ? " muted"
+                  : "")
+              }
+              onClick={() => {
+                setSelected(i);
+                seek(c.start);
+              }}
+            >
+              <time>{clock(c.start)}</time>
+              <span dir="auto">
+                {removed && <b>Cut · </b>}
+                {c.text}
+              </span>
+            </Action>
+          );
+        })}
         {!edit.cues.length && (
           <p>
             No transcript. Generate clips with speech enabled or add a caption.
@@ -532,7 +781,7 @@ function Workspace({
         )}
       </div>
     ),
-    [edit.cues, edit.start, edit.end, activeCue, selected],
+    [edit.cues, edit.cuts, edit.start, edit.end, activeCue, selected],
   );
   useEffect(() => {
     const line = document.querySelector<HTMLElement>(
@@ -597,13 +846,18 @@ function Workspace({
             <Keyboard />
           </Action>
           <Button
+            disabled={!!audioBusy}
             title="Save revision (⌘S)"
             onClick={() => open("Save revision")}
           >
             <Save size={15} />
             Save
           </Button>
-          <Button $primary onClick={() => open("Export")}>
+          <Button
+            disabled={!!audioBusy}
+            $primary
+            onClick={() => open("Export")}
+          >
             <Download size={15} />
             Export
           </Button>
@@ -657,7 +911,16 @@ function Workspace({
           </Action>
         </div>
       )}
-      <div className="editor">
+      <div
+        className="editor"
+        onPlayCapture={(event) => {
+          event.currentTarget
+            .querySelectorAll<HTMLMediaElement>("audio,video")
+            .forEach((player) => {
+              if (player !== event.target) player.pause();
+            });
+        }}
+      >
         <section className="transcript">
           <div className="row spread">
             <h3>Transcript</h3>
@@ -788,11 +1051,50 @@ function Workspace({
             </div>
           )}
         </section>
+        <svg
+          aria-hidden="true"
+          width="0"
+          height="0"
+          style={{ position: "absolute" }}
+        >
+          <defs>
+            <filter id="game-exposure" colorInterpolationFilters="sRGB">
+              <feComponentTransfer>
+                <feFuncR
+                  type="gamma"
+                  amplitude="1"
+                  exponent="0.58"
+                  offset="0"
+                />
+                <feFuncG
+                  type="gamma"
+                  amplitude="1"
+                  exponent="0.58"
+                  offset="0"
+                />
+                <feFuncB
+                  type="gamma"
+                  amplitude="1"
+                  exponent="0.58"
+                  offset="0"
+                />
+              </feComponentTransfer>
+            </filter>
+          </defs>
+        </svg>
         <div className="stage">
           <div className="screen" style={{ aspectRatio: ratio }}>
             <video
               ref={video}
-              hidden={["stack", "blur", "stage"].includes(edit.layout)}
+              hidden={[
+                "stack",
+                "blur",
+                "stage",
+                "reaction",
+                "slides",
+                "night",
+                "action",
+              ].includes(edit.layout)}
               src={media(m.playback)}
               style={{
                 objectFit: edit.layout === "fill" ? "cover" : "contain",
@@ -811,7 +1113,15 @@ function Workspace({
               onPlay={() => play(true)}
               onPause={() => play(false)}
             />
-            {["stack", "blur", "stage"].includes(edit.layout) && (
+            {[
+              "stack",
+              "blur",
+              "stage",
+              "reaction",
+              "slides",
+              "night",
+              "action",
+            ].includes(edit.layout) && (
               <canvas
                 ref={stack}
                 width={540}
@@ -832,7 +1142,11 @@ function Workspace({
                 <div
                   className={
                     "caption headline " +
-                    (edit.position === "middle" ? "top" : "middle")
+                    (edit.position === "middle" ||
+                    (["action", "blur"].includes(edit.layout) &&
+                      edit.position !== "top")
+                      ? "top"
+                      : "middle")
                   }
                 >
                   {edit.headline}
@@ -959,11 +1273,20 @@ function Workspace({
               ]}
               onChange={(id) => {
                 const p = presets.find((t) => t.id === id);
-                if (p?.style.layout === "stack" && m.width / m.height < 1.55) {
+                if (
+                  p &&
+                  ["stack", "reaction", "slides"].includes(p.style.layout) &&
+                  m.width / m.height < 1.55
+                ) {
                   notify("Choose a single-frame template for this recording.");
                   return;
                 }
-                if (p) change({ ...p.style, focus: [] });
+                if (p)
+                  change({
+                    ...p.style,
+                    pushIn: p.style.pushIn ?? false,
+                    focus: [],
+                  });
               }}
             />
           )}
@@ -975,7 +1298,10 @@ function Workspace({
               change({
                 ratio: v as Edit["ratio"],
                 layout:
-                  edit.layout === "stack" && v !== "9:16" ? "fit" : edit.layout,
+                  ["stack", "reaction", "slides"].includes(edit.layout) &&
+                  v !== "9:16"
+                    ? "fit"
+                    : edit.layout,
               })
             }
           />
@@ -984,15 +1310,43 @@ function Workspace({
             items={[
               ["fit", "Fit full frame"],
               ["blur", "Blurred background"],
-              ["stage", "Speaker + wide shot"],
+              ["night", "Low-light gameplay"],
+              ["action", "Wide close-up"],
+              ["stage", "Close-up + wide shot"],
               ["fill", "Fill and crop"],
               ...(edit.ratio === "9:16" && m.width / m.height >= 1.55
-                ? [["stack", "Stack two speakers"] as [string, string]]
+                ? [
+                    ["stack", "Stack two speakers"] as [string, string],
+                    ["reaction", "Gameplay + reaction"] as [string, string],
+                    ["slides", "Two guests + screen share"] as [string, string],
+                  ]
                 : []),
             ]}
             value={edit.layout}
             onChange={(v) => change({ layout: v as Edit["layout"] })}
           />
+          {edit.layout === "fill" && (
+            <label className="switch">
+              Slow zoom in · first 3 seconds
+              <Switch
+                checked={!!edit.pushIn}
+                onCheckedChange={(pushIn) => change({ pushIn })}
+              />
+            </label>
+          )}
+          {["reaction", "slides"].includes(edit.layout) && (
+            <Select
+              label={
+                edit.layout === "slides" ? "Guest column" : "Reaction camera"
+              }
+              items={[
+                ["0", edit.layout === "slides" ? "Left" : "Bottom left"],
+                ["100", edit.layout === "slides" ? "Right" : "Bottom right"],
+              ]}
+              value={edit.x < 50 ? "0" : "100"}
+              onChange={(v) => change({ x: Number(v) })}
+            />
+          )}
           {["fill", "stage"].includes(edit.layout) && (
             <label>
               {edit.focus?.length ? "Auto focus" : "Subject position"} · {focus}
@@ -1090,7 +1444,7 @@ function Workspace({
               />
               <Select
                 label="Position"
-                items={["bottom", "middle", "top"]}
+                items={["bottom", ["lower", "Lower third"], "middle", "top"]}
                 value={edit.position}
                 onChange={(v) => change({ position: v as Edit["position"] })}
               />
@@ -1116,6 +1470,24 @@ function Workspace({
               onChange={(e) => change({ headline: e.target.value })}
             />
           </label>
+          <SoundPanel
+            busy={audioBusy}
+            setBusy={setAudioBusy}
+            duration={duration}
+            edit={edit}
+            change={change}
+            hasAudio={!!m.audio && m.sound !== "silent"}
+            project={project.id}
+          />
+          {m.audio && (
+            <label className="switch">
+              Balance speech on export
+              <Switch
+                checked={!!edit.master}
+                onCheckedChange={(master) => change({ master })}
+              />
+            </label>
+          )}
           <label>
             Original audio · {edit.volume}%
             <Range
@@ -1220,6 +1592,19 @@ function Workspace({
               · Captions {edit.captions}
             </p>
           )}
+          {modal === "Export" && edit.voice && (
+            <Voiceover
+              label="Export voiceover"
+              voice={edit.voice}
+              duration={duration}
+            />
+          )}
+          {modal === "Export" && (
+            <p>
+              Check rights for the footage, music and voice recordings before
+              publishing. Editing alone cannot prevent a copyright claim.
+            </p>
+          )}
           {modal === "Export" &&
           project.linked &&
           project.rights === "Personal review" ? (
@@ -1231,6 +1616,7 @@ function Workspace({
                   "Personal review",
                   "I own this recording",
                   "Licensed for editing",
+                  "Public domain",
                 ]}
                 onChange={async (rights) => {
                   fail("");
@@ -1242,8 +1628,42 @@ function Workspace({
                 }}
               />
             </div>
+          ) : modal === "Export" &&
+            project.linked &&
+            m.audio &&
+            edit.volume > 0 &&
+            !project.audio_cleared ? (
+            <div className="grid">
+              <p>
+                Original audio needs separate permission, including any
+                background music.
+              </p>
+              <Button
+                onClick={async () => {
+                  fail("");
+                  try {
+                    await send(
+                      "/projects/" + project.id,
+                      { audio_cleared: true },
+                      "patch",
+                    );
+                  } catch (e) {
+                    fail((e as Error).message);
+                  }
+                }}
+              >
+                I have permission to use the original audio
+              </Button>
+              <Button onClick={() => change({ volume: 0 })}>
+                Mute original audio
+              </Button>
+            </div>
           ) : (
-            <Button $primary onClick={save} disabled={saving || !name.trim()}>
+            <Button
+              $primary
+              onClick={save}
+              disabled={saving || !!audioBusy || !name.trim()}
+            >
               {saving ? (
                 <Pending>Saving…</Pending>
               ) : modal === "Export" ? (

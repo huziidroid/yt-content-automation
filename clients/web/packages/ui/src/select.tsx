@@ -8,12 +8,14 @@ import {
 export function Select({
   label,
   id,
+  disabled,
   value,
   items,
   onChange,
 }: {
   label: string;
   id?: string;
+  disabled?: boolean;
   value: string;
   items: (string | [string, string])[];
   onChange: (value: string) => void;
@@ -23,6 +25,7 @@ export function Select({
     <label>
       {label}
       <Root
+        disabled={disabled}
         value={value || empty}
         onValueChange={(v) => onChange(v === empty ? "" : v)}
       >

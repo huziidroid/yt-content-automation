@@ -2,14 +2,18 @@
 
 import re
 import time
+from concurrent.futures import Future
 from datetime import UTC, datetime
+from threading import Lock
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from .youtube import api_key, fetch
+from .youtube import ExpiredPage, api_key, fetch, fetch_page
 
 _cache = {}
+_pending = {}
+_pages = Lock()
 TOPICS = {
     "Gaming": "20",
     "Music": "10",
@@ -62,7 +66,10 @@ def lookup(url):
     )
 
 
-def archive(query, topic):
+def archive(query, topic, cursor):
+    if cursor and not re.fullmatch(r"[1-9][0-9]{0,5}", cursor):
+        raise ValueError("Invalid Internet Archive page.")
+    page = int(cursor or "1")
     terms = " ".join(re.findall(r"[\w-]+", query))[:120]
     q = "mediatype:movies AND (collection:prelinger OR collection:opensource_movies OR collection:nasa)"
     if not terms and not topic:
@@ -74,14 +81,16 @@ def archive(query, topic):
     params = {
         "q": q,
         "fl[]": "identifier,title,creator,downloads,date",
-        "sort[]": "downloads desc",
+        "sort[]": ["downloads desc", "identifier asc"],
+        "page": page,
         "rows": 24,
         "output": "json",
     }
     response = httpx.get("https://archive.org/advancedsearch.php", params=params, timeout=25)
     response.raise_for_status()
     items = []
-    for d in response.json()["response"]["docs"]:
+    data = response.json()["response"]
+    for d in data["docs"]:
         key = d["identifier"]
         if not re.fullmatch(r"[\w.\-]+", key):
             continue
@@ -100,7 +109,8 @@ def archive(query, topic):
                 metric="downloads",
             )
         )
-    return items
+    more = data["docs"] and page * params["rows"] < data["numFound"]
+    return items, str(page + 1) if more else None
 
 
 def regional_picks(items):
@@ -126,8 +136,10 @@ def regional_picks(items):
     return first + [v for v in eligible if v["url"] not in urls]
 
 
-def youtube(query, topic, region, language, channel):
+def youtube(query, topic, region, language, channel, cursor):
     params = {"regionCode": region, "maxResults": 50}
+    if cursor:
+        params["pageToken"] = cursor
     if topic:
         params["videoCategoryId"] = TOPICS[topic]
     if query or channel or language:
@@ -135,7 +147,7 @@ def youtube(query, topic, region, language, channel):
             params["channelId"] = channel
         if language:
             params["relevanceLanguage"] = language
-        items = fetch(
+        items, next_cursor = fetch_page(
             "search",
             part="id",
             type="video",
@@ -145,15 +157,15 @@ def youtube(query, topic, region, language, channel):
             **params,
         )
         if not items:
-            return []
-        params = {"id": ",".join(x["id"]["videoId"] for x in items)}
-    else:
-        params["chart"] = "mostPopular"
-    items = fetch("videos", part="snippet,statistics,contentDetails", **params)
+            return [], next_cursor
+        ids = ",".join(x["id"]["videoId"] for x in items)
+        details = fetch("videos", part="snippet,statistics,contentDetails", id=ids)
+        return video_cards(details), next_cursor
+
+    params["chart"] = "mostPopular"
+    items, next_cursor = fetch_page("videos", part="snippet,statistics,contentDetails", **params)
     cards = video_cards(items)
-    if "chart" not in params:
-        return cards
-    if not topic:
+    if not topic and not cursor:
         # Some country charts skew heavily toward very short music or long gaming uploads.
         deadline = time.monotonic() + 3
         for category in ("Entertainment", "People", "Education"):
@@ -173,7 +185,7 @@ def youtube(query, topic, region, language, channel):
                 cards.extend(v for v in video_cards(extra) if 480 <= v["duration"] <= 720)
             except (ValueError, httpx.HTTPError):
                 break
-    return regional_picks(cards)
+    return regional_picks(cards), next_cursor
 
 
 def chapters(description, duration):
@@ -219,30 +231,59 @@ def video_cards(items):
     return out
 
 
-def browse(provider, query, topic, region, language, channel):
+def browse(provider, query, topic, region, language, channel, cursor=""):
     if topic and topic not in TOPICS:
         raise ValueError("Unknown topic")
-    key = (provider, query, topic, region, language, channel)
-    cached = _cache.get(key)
-    if cached and time.time() - cached["timestamp"] < 3600:
-        return cached
+    key = (provider, query, topic, region, language, channel, cursor)
+    # Share a page request across tabs without blocking unrelated searches.
+    with _pages:
+        cached = _cache.get(key)
+        if cached and time.time() - cached["timestamp"] < 3600:
+            return cached
+        request = Future()
+        current = _pending.setdefault(key, request)
+    if current is not request:
+        return current.result()
     try:
-        items = (
-            archive(query, topic)
+        page = _load_page(key, cached)
+        request.set_result(page)
+        return page
+    except BaseException as error:
+        request.set_exception(error)
+        raise
+    finally:
+        with _pages:
+            del _pending[key]
+
+
+def _load_page(key, cached):
+    provider, query, topic, region, language, channel, cursor = key
+    try:
+        items, next_cursor = (
+            archive(query, topic, cursor)
             if provider == "archive"
-            else youtube(query, topic, region, language, channel)
+            else youtube(query, topic, region, language, channel, cursor)
         )
+    except ExpiredPage:
+        with _pages:
+            for page in list(_cache):
+                if page[:-1] == key[:-1]:
+                    del _cache[page]
+        raise
     except (httpx.HTTPError, KeyError, ValueError):
         if cached and time.time() - cached["timestamp"] < 86400:
             return cached | {"stale": True}
         raise
-    if len(_cache) > 100:
-        _cache.clear()
     result = dict(
         items=items,
+        nextCursor=next_cursor if next_cursor != cursor else None,
         timestamp=time.time(),
         updated=datetime.now(UTC).isoformat(),
         stale=False,
     )
-    _cache[key] = result
+    with _pages:
+        _cache.pop(key, None)
+        if len(_cache) >= 100:
+            del _cache[next(iter(_cache))]
+        _cache[key] = result
     return result

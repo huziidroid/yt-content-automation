@@ -100,6 +100,24 @@ VISION = Bundle(
     ),
 )
 
+STUDIO_VISION = Bundle(
+    MODEL.parent / "qwen3-vl-2b",
+    "Qwen3-VL-2B-Instruct-4bit",
+    "9c4f5209e57b31f4b9dfba735de3fb983739c9cc",
+    1782040921,
+    "4750d95a2162829e127a94e83ac350d498d02070aab216c4687da48804a06ffb",
+    COMMON
+    + (
+        "added_tokens.json",
+        "chat_template.jinja",
+        "chat_template.json",
+        "preprocessor_config.json",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "video_preprocessor_config.json",
+    ),
+)
+
 if __name__ == "__main__" and platform.system() == "Darwin" and platform.machine() == "arm64":
     for bundle in (EDITOR, HINDI, VISION):
         print("Checking", bundle.name, flush=True)

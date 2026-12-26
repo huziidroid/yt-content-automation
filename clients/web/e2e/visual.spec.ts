@@ -18,6 +18,9 @@ test("Get clips reuses a silent source without any audio or file prompt", async 
       r.request().method() === "POST",
   );
   await page.getByRole("button", { name: /Get (streaming )?clips/ }).click();
+  await page
+    .getByRole("button", { name: "Generate clips", exact: true })
+    .click();
   const response = await submission;
   expect(response.ok()).toBe(true);
   const j = await response.json();

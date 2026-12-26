@@ -778,6 +778,7 @@ time {
   gap: 12px;
 }
 .screen {
+  overflow: hidden;
   height: calc(100% - 44px);
   max-width: 100%;
   background: black;
@@ -798,6 +799,9 @@ time {
   text-shadow: 0 1px 4px black;
   line-height: 1.1;
   pointer-events: none;
+}
+.caption.lower {
+  bottom: 25.5%;
 }
 .caption.bottom {
   bottom: 8%;
@@ -1589,6 +1593,9 @@ summary {
   margin-bottom: 15px;
 }
 
+.caption.headline.top {
+  top: 10%;
+}
 .caption.headline {
   font-size: 4.5cqh;
   background: #1a1423ef;
@@ -1770,4 +1777,25 @@ summary {
     border-top: 1px solid #393443;
     padding: 12px 0 0;
   }
+}
+
+.sound-controls {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 0.75rem;
+}
+.sound-controls audio {
+  width: 100%;
+  height: 40px;
+}
+.sound-controls [role="alert"] {
+  color: #ffb5ac;
+}
+.sound-controls small {
+  color: #bcb9d0;
+  line-height: 1.5;
+}
+.sound-controls a {
+  text-decoration: underline;
 }

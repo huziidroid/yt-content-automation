@@ -2,7 +2,7 @@ from statistics import median
 
 
 def framing(frames, kind, start=0):
-    if kind in ("Sport", "Demonstration"):
+    if kind in ("Sport", "Demonstration", "Gaming"):
         return "fit", 50, "Wide view keeps the action in frame", []
     faces = [f["faces"] for f in frames if f["faces"]]
     if not faces or len(faces) < len(frames) * 0.25:
@@ -21,7 +21,10 @@ def framing(frames, kind, start=0):
             continue
         following = frames[i + 1]["faces"] if i + 1 < len(frames) else []
         if f["cut"] or (following and abs(100 * median(following) - x) < 10):
-            focus.append({"time": int(start) + i, "x": x})
+            point = {"time": int(start) + i, "x": x}
+            if not f["cut"] and abs(current - x) < 30:
+                point["glide"] = True
+            focus.append(point)
             current = x
         if len(focus) > 16:
             return "fit", 50, "Fast changes • wide view", []
@@ -43,6 +46,9 @@ def crop_center(edit):
     for point in changes:
         t = point["time"] - edit["start"]
         delta = (point["x"] - previous) / 100
-        expression += f"+({delta})*gte(t\\,{t:.3f})"
+        if point.get("glide"):
+            expression += f"+({delta})*clip((t-{t:.3f})/0.38\\,0\\,1)"
+        else:
+            expression += f"+({delta})*gte(t\\,{t:.3f})"
         previous = point["x"]
     return f"({expression})"

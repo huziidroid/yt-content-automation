@@ -107,6 +107,7 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 export function Modal({
+  busy = false,
   title,
   children,
   close,
@@ -114,16 +115,19 @@ export function Modal({
   title: string;
   children: ReactNode;
   close: () => void;
+  busy?: boolean;
 }) {
   const opener = useRef(document.activeElement);
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !busy) close();
       }}
     >
       <DialogContent
+        showCloseButton={!busy}
+        aria-busy={busy}
         aria-describedby={undefined}
         onOpenAutoFocus={(event) => {
           const heading = (

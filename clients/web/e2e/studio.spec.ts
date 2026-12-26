@@ -13,7 +13,10 @@ test("Open a local recording, choose a clip, adjust it and export a named revisi
   await page.goto("/projects");
   await expect(page.locator(".card").first()).toBeVisible();
   await page
-    .getByText("The art of storytelling", { exact: true })
+    .getByText(
+      process.env.STUDIO_INTERVIEW_TITLE || "The art of storytelling",
+      { exact: true },
+    )
     .first()
     .click();
   await expect(page.locator(".run-config")).toBeAttached();
@@ -41,15 +44,22 @@ test("Open a local recording, choose a clip, adjust it and export a named revisi
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(captions).toHaveText(initial!);
   await page.getByRole("button", { name: "Redo" }).click();
+  const zoom = page.getByRole("switch", { name: /Slow zoom in/ });
+  if (!(await zoom.isChecked())) await zoom.click();
+  await expect(zoom).toBeChecked();
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page
     .getByRole("dialog")
     .getByLabel("Name")
     .fill("Podcast · export check " + Date.now());
+  const revision = page.waitForRequest(
+    (r) => r.url().endsWith("/revisions") && r.method() === "POST",
+  );
   const submitted = page.waitForResponse(
     (r) => r.url().endsWith("/export") && r.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Start export" }).click();
+  expect((await revision).postDataJSON().edit.pushIn).toBe(true);
   const { id } = await (await submitted).json();
   expect(id).toBeTruthy();
   await expect(page.getByText("Processing queue")).toBeVisible({
@@ -69,7 +79,8 @@ test("Browse discovery, navigate and inspect status", async ({ page }) => {
   await expect(page.locator(".catalog .card").first()).toBeVisible({
     timeout: 35000,
   });
-  await page.getByRole("link", { name: "Models", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "System", exact: true }).click();
   await expect(page.getByText("Apple M3 Pro")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 840 });
   await page.goto("/");
@@ -81,10 +92,16 @@ test("Browse discovery, navigate and inspect status", async ({ page }) => {
 
 test("Import corrected SRT and undo without an upload", async ({ page }) => {
   await page.goto("/projects");
-  await page.getByText("Remo D’Souza on dance", { exact: true }).click();
+  await page
+    .getByText(process.env.STUDIO_HINDI_TITLE || "Remo D’Souza on dance", {
+      exact: true,
+    })
+    .click();
   await expect(page.locator(".run-config")).toBeAttached();
   if (!(await page.getByText("Trim manually", { exact: true }).isVisible()))
-    await page.locator(".run-config [data-slot='accordion-trigger']").click();
+    await page
+      .getByRole("button", { name: "Original video & clip settings" })
+      .click();
   await page.getByText("Trim manually", { exact: true }).click();
   await page.getByLabel("Import source subtitles").setInputFiles({
     name: "review.srt",

@@ -1,0 +1,90 @@
+{
+  "options": {
+    "language": "auto",
+    "quality": "studio",
+    "storyMode": true,
+    "fresh": false,
+    "personalize": false,
+    "master": true,
+    "genre": "Auto",
+    "length": 49,
+    "limit": 2,
+    "theme": "spotlight",
+    "tighten": true,
+    "captionLanguage": "source",
+    "captions": true,
+    "words": true,
+    "prompt": "",
+    "speaker": true,
+    "ratio": "9:16",
+    "motion": "pulse",
+    "framing": "auto",
+    "editorial": true,
+    "vision": true,
+    "vocabulary": "",
+    "corrected": []
+  },
+  "results": [
+    {
+      "source": "ecd9e8b56e50",
+      "seconds": 873.85,
+      "audio": true,
+      "transcriptSeconds": 75.7,
+      "rankSeconds": 34.44,
+      "previewsSeconds": 22.93,
+      "outputs": [
+        {
+          "start": 0,
+          "end": 65.5,
+          "seconds": 65.5,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "action",
+          "genre": "Commentary",
+          "checks": [
+            "Check the ending for a complete answer.",
+            "The local editor flagged missing context."
+          ],
+          "status": "Review",
+          "cuts": 0,
+          "peakDelay": 13,
+          "openingQuote": false
+        },
+        {
+          "start": 212.38,
+          "end": 276.39,
+          "seconds": 64.02,
+          "portrait": true,
+          "audio": true,
+          "captions": "word",
+          "layout": "fill",
+          "genre": "Commentary",
+          "checks": [
+            "Check the ending for a complete answer.",
+            "The local editor flagged missing context."
+          ],
+          "status": "Review",
+          "cuts": 0,
+          "peakDelay": 2.62,
+          "openingQuote": false
+        }
+      ],
+      "warnings": 0
+    }
+  ],
+  "peakRSS": 2646310912,
+  "summary": {
+    "sources": 1,
+    "outputs": 2,
+    "portrait": 2,
+    "withAudio": 2,
+    "captioned": 2,
+    "automaticChecksPassed": 0,
+    "openingQuotes": 0,
+    "overlapOverTwoSeconds": 0,
+    "medianSeconds": 64.76,
+    "sourceMinutes": 14.6,
+    "rankAndRenderSeconds": 57.37
+  }
+}

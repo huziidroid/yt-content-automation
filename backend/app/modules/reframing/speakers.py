@@ -179,6 +179,10 @@ def switches(votes, start):
 _asd_failed = False
 
 
+def omitted(moment, when):
+    return any(c["start"] <= when < c["end"] for c in moment.get("cuts", []))
+
+
 def speaker_view(src, moment, levels):
     global _asd_failed
     from .active import WEIGHTS, votes
@@ -188,11 +192,13 @@ def speaker_view(src, moment, levels):
         end = moment["end"]
         try:
             estimates = votes(src, start, end)
+            estimates = [v for v in estimates if not omitted(moment, v[0])]
             result = switches(estimates, start)
             if result and len(estimates) >= max(2, (end - start) * 0.35):
                 x, focus = result
                 moment.update(
                     panel=False,
+                    trackedSpeaker=True,
                     layout="fill",
                     x=x,
                     focus=focus,
@@ -217,6 +223,10 @@ def motion_view(src, moment, levels):
     observations = []
     previous = {}
     for i, (when, image) in enumerate(samples(src, start, moment["end"])):
+        if omitted(moment, when):
+            observations.append(None)
+            previous = {}
+            continue
         current = mouths(detector, image)
         observations.append(None)
         if (
@@ -242,6 +252,7 @@ def motion_view(src, moment, levels):
     initial, focus = result
     moment.update(
         panel=False,
+        trackedSpeaker=True,
         layout="fill",
         x=initial,
         focus=focus,

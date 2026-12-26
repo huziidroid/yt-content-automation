@@ -1,11 +1,22 @@
 import type { components } from "./openapi";
-export type Cue = components["schemas"]["Cue"] & { original?: string };
+export type Cue = components["schemas"]["Cue"];
 export type Edit = Omit<Required<components["schemas"]["Edit"]>, "cues"> & {
   cues: Cue[];
 };
 export type Style = Omit<
   Edit,
-  "start" | "end" | "cues" | "focus" | "headline" | "cuts"
+  | "start"
+  | "end"
+  | "cues"
+  | "focus"
+  | "headline"
+  | "cuts"
+  | "bed"
+  | "bedVolume"
+  | "voice"
+  | "sweep"
+  | "duck"
+  | "denoise"
 >;
 export type Media = {
   loopSeconds?: number;
@@ -16,6 +27,7 @@ export type Media = {
   width: number;
   height: number;
   audio?: string;
+  sound?: "audible" | "silent" | "missing";
 };
 export type Project = {
   id: string;
@@ -23,6 +35,7 @@ export type Project = {
   cuts?: { title: string; start: number; end: number; kind: string }[] | null;
   deleted_at?: string | null;
   linked?: boolean;
+  audio_cleared?: boolean;
   archived: boolean;
   source?: string;
   asset?: string;
@@ -64,6 +77,7 @@ export type Job = {
   attempt: number;
   created: string;
   result?: {
+    review?: { frames: number; notes: string[] };
     shot?: string;
     ranking?: {
       id: string;
@@ -89,11 +103,44 @@ export type Draft = {
   retention?: number | null;
 
   info: {
+    revision?: string;
+    previewJob?: string;
+    socialCaption?: string;
+    headlines?: { title: string; score: number }[];
+    captionsByPlatform?: Record<"youtube" | "instagram" | "tiktok", string>;
+    creatorStyle?: { name: string };
+    coverStyle?: string;
+    coverText?: string;
+    thumbnail?: string;
+    poster?: string;
+    thumbnailAt?: number;
+    postNotice?: string;
+    headline?: string;
     review?: string;
     observation?: string;
     visualWarning?: string;
+    visualModel?: string;
     speakerWarning?: string;
-    captionLanguage?: "source" | "en";
+    captionLanguage?: "source" | "en" | "roman";
+    genre?: string;
+    chapter?: {
+      start: number;
+      end: number;
+      terms: string[];
+      question: string;
+    } | null;
+    checks?: string[];
+    outputSeconds?: number;
+    size?: number;
+    pushIn?: boolean;
+    inspection?: {
+      frames: number;
+      repair?: string;
+      audio: boolean;
+      verdict?: string;
+    };
+    position?: Edit["position"];
+    master?: boolean;
     story?: {
       kind: string;
       opening: string;
@@ -101,7 +148,13 @@ export type Draft = {
       ending: string;
       hook: string;
       recommendedStart?: number;
-      comparison?: { start: number; text: string; reason: string }[];
+      comparison?: {
+        start: number;
+        text: string;
+        reason: string;
+        video?: string;
+        notice?: string;
+      }[];
       alternatives?: { start: number; text: string }[];
     } | null;
     subjects?: string[];
@@ -132,6 +185,7 @@ export type Revision = {
   edit: Edit;
 };
 export type Detail = Project & {
+  canRecover?: boolean;
   generation?: {
     id: string;
     state: string;
@@ -151,6 +205,7 @@ export type Status = {
   editorial?: boolean;
   hindi?: boolean;
   vision?: boolean;
+  studioVision?: boolean;
   speaker?: boolean;
   modelPath: string;
   storage: string;

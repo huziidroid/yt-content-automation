@@ -29,7 +29,7 @@ def word_starts(ctx, index, offset, text):
 
 
 def whisper_model(lang):
-    path_model, digest = (TURBO, TURBO_SHA) if lang == "hi" else (MODEL, SHA)
+    path_model, digest = (TURBO, TURBO_SHA) if lang in ("hi", "ur") else (MODEL, SHA)
     if not path_model.is_file() or not verified(path_model, digest):
         raise ValueError("Whisper is missing or incomplete. Run make models, then retry.")
     from pywhispercpp.model import Model
@@ -51,7 +51,7 @@ def whisper_model(lang):
         n_threads=4,
         token_timestamps=True,
         split_on_word=True,
-        max_len=72 if lang == "hi" else 36,
+        max_len=72 if lang in ("hi", "ur") else 36,
         language=lang,
         print_progress=False,
         print_realtime=False,
@@ -99,25 +99,32 @@ def read_audio(src, start, seconds):
     return np.frombuffer(raw, dtype="<f4").copy()
 
 
-def is_hindi(src, root):
-    path = root / "language-v3.json"
+def speech_language(src, root, duration):
+    """Keep a stable script through a recording. Sample later turns for ambiguous speech."""
+    path = root / "language-v4.json"
     if path.exists():
-        return json.loads(path.read_text()) == "hi"
+        return json.loads(path.read_text())
     samples = read_audio(src, 0, 30)
     if samples.size < 16000 or np.max(np.abs(samples)) < 0.004:
-        return False
+        return "auto"
     detector = whisper_model("auto")
     (lang, prob), scores = detector.auto_detect_language(samples)
-    detected = lang if prob > 0.45 else "auto"
-    # Closely related speech can be ambiguous during the introduction.
-    if scores["hi"] > 0.2 and prob < 0.75 and len(samples) >= 29 * 16000:
-        follow = read_audio(src, 15, 30)
-        if len(follow) >= 20 * 16000:
-            _, second = detector.auto_detect_language(follow)
-            if (scores["hi"] + second["hi"]) / 2 > 0.5:
-                detected = "hi"
+    detected = lang if lang in ("hi", "ur") and prob >= 0.75 else "auto"
+    if detected == "auto" and scores["hi"] + scores["ur"] > 0.5:
+        votes = [lang] if prob > 0.5 else []
+        for offset in (60, 180):
+            if duration < offset + 20:
+                break
+            follow = read_audio(src, offset, 30)
+            if len(follow) >= 20 * 16000 and np.max(np.abs(follow)) > 0.004:
+                (language, confidence), _ = detector.auto_detect_language(follow)
+                if confidence > 0.55:
+                    votes.append(language)
+        for language in ("hi", "ur"):
+            if votes.count(language) >= 2:
+                detected = language
     save(path, detected)
-    return detected == "hi"
+    return detected
 
 
 def save(path, data):
@@ -131,12 +138,14 @@ def transcribe(src, info, lang, progress, vocabulary=""):
         return {"cues": []}
     root = DATA / "analysis" / src.name
     root.mkdir(parents=True, exist_ok=True)
-    if lang == "auto" and is_hindi(src, root):
-        lang = "hi"
+    if lang == "auto":
+        lang = speech_language(src, root, info["duration"])
     use_qwen = lang == "hi" and HINDI.ready()
-    digest = HINDI.digest if use_qwen else TURBO_SHA if lang == "hi" else SHA
+    digest = HINDI.digest if use_qwen else TURBO_SHA if lang in ("hi", "ur") else SHA
     version = "pauses-v7" if lang == "hi" else "words-v3"
     hints = ",".join(w.split("=", 1)[-1].strip() for w in vocabulary.split(",") if w.strip())
+    if use_qwen:
+        version = "utterances-v2"
     if use_qwen and hints:
         version += "-" + hashlib.sha256(hints.encode()).hexdigest()[:16]
     if info.get("loopSeconds"):
@@ -161,7 +170,8 @@ def transcribe(src, info, lang, progress, vocabulary=""):
                     model = whisper_model(lang)
             samples = read_audio(src, start, min(120, duration - start))
             batch = []
-            parts = hindi.chunks(samples) if lang == "hi" else [(0, samples)]
+            split = hindi.utterances if use_qwen else hindi.chunks
+            parts = split(samples) if lang in ("hi", "ur") else [(0, samples)]
             for offset, part in parts:
                 if len(part) <= 1600 or np.max(np.abs(part)) <= 0.004:
                     continue

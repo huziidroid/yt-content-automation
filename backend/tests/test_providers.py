@@ -294,7 +294,7 @@ def test_interrupted_request(monkeypatch, isolated, state):
 
 
 @pg
-def test_export_kept_is_idempotent_and_uses_matching_captions(monkeypatch, isolated):
+def test_export_kept_is_idempotent_and_uses_matching_captions(monkeypatch, isolated, tmp_path):
     from sqlalchemy import select
 
     from app.modules.assets.public import Asset
@@ -340,6 +340,47 @@ def test_export_kept_is_idempotent_and_uses_matching_captions(monkeypatch, isola
             len(e["cues"]) == 1 and e["cues"][0]["start"] == e["start"] and e["motion"] == "pop"
             for e in edits
         )
+    # A manual save takes precedence over the old bulk revision on just this clip.
+    from app.entrypoints.worker import runner
+    from app.modules.media import services as media
+
+    monkeypatch.setattr(runner, "Session", isolated)
+    monkeypatch.setattr(runner, "DATA", tmp_path)
+    with isolated.begin() as db:
+        db.get(Asset, asset.id).info = {"duration": 30}
+
+    def save_trim(end):
+        body = editor.Save(
+            name="Square",
+            draft=drafts[0].id,
+            edit={"start": 1, "end": end, "ratio": "1:1", "volume": 0},
+        )
+        return editor.save(p.id, body)["id"]
+
+    before = save_trim(4)
+    current = save_trim(3)
+    assert current != before and save_trim(3) == current
+    exports = editor.export_kept(p.id, request)["jobs"]
+    with isolated() as db:
+        previews = db.scalars(select(Job).filter_by(kind="preview").order_by(Job.created)).all()
+        assert len(previews) == 2
+        assert len(set(exports).intersection(results[0]["jobs"])) == 1
+        assert current in {db.get(Job, jid).params["revision"] for jid in exports}
+        assert db.get(Draft, drafts[0].id).info["previewJob"] == previews[-1].id
+
+    def rendered(step, asset, params, prior, folder, progress):
+        return {"preview": params["revision"] + ".mp4", "end": params["edit"]["end"]}
+
+    monkeypatch.setattr(media, "process", rendered)
+    for job in reversed(previews):
+        with isolated.begin() as db:
+            db.get(Job, job.id).token = "attempt"
+        runner.run(job.id, "revision", "attempt")
+    with isolated() as db:
+        info = db.get(Draft, drafts[0].id).info
+        assert info["preview"] == current + ".mp4" and info["end"] == 3
+        assert "previewJob" not in info
+        assert db.get(Revision, before).edit["end"] == 4
     editor.decide(drafts[0].id, "reject")
     with pytest.raises(HTTPException):
         editor.export_kept(p.id, request)
@@ -559,3 +600,59 @@ def test_channel_analytics_verified_uploads(monkeypatch, isolated):
     with isolated() as db:
         assert db.get(Draft, draft.id).retention is None
         assert not db.execute(feedback.measurements("other")).all()
+
+
+@pytest.mark.skipif(not os.getenv("STUDIO_TEST_POSTGRES"), reason="Isolated PostgreSQL schema")
+def test_download_rights_follow_library_asset_and_retries(isolated, monkeypatch):
+    from app.modules.assets.public import Asset
+    from app.modules.editor.api.v1 import router as editor
+    from app.modules.editor.public import Revision
+    from app.modules.projects.api.v1 import router as projects
+
+    monkeypatch.setattr(editor, "Session", isolated)
+    with isolated.begin() as db:
+        a = Asset(downloaded=True, info={"audio": "aac"}, digest="test", name="video", size=100)
+        db.add(a)
+        db.flush()
+        p = Project(asset=a.id, title="Reused recording")
+        db.add(p)
+        db.flush()
+        r = Revision(project=p.id, name="Cut", edit={"volume": 100})
+        db.add(r)
+        db.flush()
+    with pytest.raises(HTTPException, match="video permissions"):
+        editor.export(r.id)
+    projects.patch(p.id, projects.Change(rights="Licensed for editing"))
+    with pytest.raises(HTTPException, match="audio rights"):
+        editor.export(r.id)
+    projects.patch(p.id, projects.Change(audio_cleared=True))
+    job = editor.export(r.id)
+    assert jobs.action(job["id"], "cancel")["state"] == "cancelled"
+    changed = projects.patch(p.id, projects.Change(rights="Personal review"))
+    assert not changed["audio_cleared"]
+    with pytest.raises(HTTPException, match="video permissions"):
+        jobs.action(job["id"], "retry")
+
+
+@pytest.mark.skipif(not os.getenv("STUDIO_TEST_POSTGRES"), reason="Uses isolated Postgres")
+def test_concurrent_creator_profiles(isolated, monkeypatch):
+    from app.modules.clipping import voices
+
+    monkeypatch.setattr(voices, "Session", isolated)
+
+    def save(i):
+        return voices.learn(
+            voices.Example(
+                name="Travel", title=f"Trip number {i}?", caption="Which route would you take?"
+            )
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(save, range(24)))
+    assert voices.voices()[0]["count"] == 20
+    assert save(23)["count"] == 20
+    with isolated() as db:
+        assert voices.read(db, "travel")["question"]
+        assert not voices.read(db, "unknown")
+    voices.reset("Travel")
+    assert voices.voices() == []

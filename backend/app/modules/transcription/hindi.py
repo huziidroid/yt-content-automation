@@ -28,6 +28,26 @@ def chunks(samples, seconds=28):
         start = end
 
 
+def utterances(samples):
+    """Split long Hindi turns at sustained pauses so word estimates stay close to speech."""
+    for offset, part in chunks(samples):
+        if len(part) < 10 * RATE:
+            yield offset, part
+            continue
+        energy = np.sqrt(np.mean(part[: len(part) // 160 * 160].reshape(-1, 160) ** 2, axis=1))
+        quiet = energy < max(0.001, 0.095 * np.percentile(energy, 95))
+        edges = np.flatnonzero(np.diff(np.r_[0, quiet, 0])).reshape(-1, 2)
+        start = 0
+        for a, b in edges:
+            if b - a < 80:
+                continue
+            split = int((a + b) // 2) * 160
+            if split - start >= 5 * RATE and len(part) - split >= 4 * RATE:
+                yield offset + start / RATE, part[start:split]
+                start = split
+        yield offset + start / RATE, part[start:]
+
+
 def timed_lines(samples, text, offset):
     """Qwen ASR has no word timestamps. Estimate them from syllable length and voice energy."""
     words = text.strip().split()
@@ -71,12 +91,15 @@ def recognize(model, samples, offset, vocabulary=""):
     names = [
         w.split("=", 1)[-1].strip() for w in vocabulary.split(",") if w.split("=", 1)[-1].strip()
     ]
+    # Quiet context protects words at utterance edges. Align on the unpadded source.
     result = model.generate(
-        samples,
+        np.pad(samples, RATE // 5),
         language="Hindi",
         temperature=0.0,
         max_tokens=640,
         verbose=False,
         hotwords=names or None,
     )
-    return timed_lines(samples, result.text, offset)
+    return timed_lines(
+        samples, result.text.replace("。", "।").replace("？", "?").replace("，", ","), offset
+    )

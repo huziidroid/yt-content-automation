@@ -55,11 +55,25 @@ def run(job_id, step, token):
         asset = None if step == "fetch" else db.get(Asset, job.params["asset"])
         params = job.params
         if step == "rank":
-            from app.modules.clipping.feedback import adjustments, measurements
+            from app.modules.clipping.voices import read
 
-            params = params | {"feedback": adjustments(db.execute(measurements(asset.id)))}
+            params = params | {"creatorStyle": read(db, params.get("creator"))}
+            from app.modules.clipping.feedback import adjustments, measurements
+            from app.modules.clipping.preferences import preferences
+
+            params = (
+                params
+                | preferences(db, asset.id, params)
+                | {"feedback": adjustments(db.execute(measurements(asset.id)))}
+            )
+        if step == "revision":
+            draft = db.get(Draft, params["draft"])
+            revision = db.get(Revision, params["revision"])
+            params = params | {"edit": revision.edit, "original": draft.info}
         if job.kind == "export":
             params = params | {"edit": db.get(Revision, params["revision"]).edit}
+            if issue := db.get(Project, job.project).export_issue(asset, params["edit"]):
+                raise ValueError(issue)
         needs = {
             "proxy": ["inspect"],
             "transcript": ["signals"],
@@ -96,13 +110,22 @@ def run(job_id, step, token):
     if step == "fetch":
         from app.modules.media.links import fetch, store
 
+        restore = job.params.get("restoreAsset")
         result = fetch(
             job.params["url"],
             folder,
             progress,
             video_only=video_only,
             on_music=lambda: remember_music(job_id, token),
+            **({"recovery": True} if restore else {}),
         )
+        if restore:
+            from app.modules.media.public import source as original_file
+            from app.modules.media.sound import verify_recovery
+
+            with Session() as db:
+                original = original_file(db.get(Asset, restore))
+            verify_recovery(original, folder / result["file"])
     else:
         result = process(step, asset, params, previous, folder, progress)
     with Session.begin() as db:
@@ -119,23 +142,49 @@ def run(job_id, step, token):
             )
             if not asset:
                 asset = db.scalar(select(Asset).filter_by(digest=result["digest"]))
+            asset.downloaded = True
             project.asset = asset.id
-            if not project.source:
+            if job.params.get("restoreAsset"):
+                project.title = (
+                    project.title.removesuffix(" · Sound recovery") + " · Audio restored"
+                )
+            elif not project.source:
                 project.title = os.path.splitext(result["name"])[0] or project.title
             generate = job.params["generate"]
             if video_only or job.params.get("videoOnly"):
                 generate = generate | {
-                    "genre": "Music",
+                    # A gameplay video may credit background music. Keep its selected genre.
+                    "genre": generate.get("genre", "Auto"),
                     "language": "off",
                     "captions": False,
                     "captionLanguage": "source",
                     "speaker": False,
                     "tighten": False,
+                    "master": False,
+                    "storyMode": False,
                     "editorial": False,
                     "corrected": [],
                 }
+            from app.modules.media.sound import youtube_url
+
+            result = {
+                "asset": asset.id,
+                "sourceVideo": youtube_url(job.params["url"]),
+                "videoOnly": bool(video_only or job.params.get("videoOnly")),
+            }
             job.params = {"asset": asset.id, "generate": generate}
-            result = {"asset": asset.id}
+        if job.kind == "export":
+            project = db.get(Project, job.project, with_for_update=True)
+            if issue := project.export_issue(db.get(Asset, asset.id), params["edit"]):
+                raise ValueError(issue)
+        if step == "revision":
+            draft = db.get(Draft, params["draft"], with_for_update=True)
+            if draft and draft.info.get("previewJob") == job_id:
+                # A slow render must never replace a newer save.
+                info = draft.info.copy()
+                for key in ("previewJob", "inspection", "story", "thumbnail", "poster"):
+                    info.pop(key, None)
+                draft.info = info | result
         db.add(Artifact(job=job_id, step=step, data=result))
         if step == "signals" and result.get("loopSeconds"):
             row = db.get(Asset, asset.id, with_for_update=True)
@@ -162,6 +211,12 @@ def run(job_id, step, token):
                     "skipped": result.get("skipped", 0),
                 }
             update(db, job, "done", "Complete", 100)
+        else:
+            # A finished activity may wait for a worker slot before the next stage starts.
+            steps = STEPS[job.kind]
+            job.state = "queued"
+            job.stage = "Waiting for next step"
+            job.progress = int(100 * (steps.index(step) + 1) / len(steps))
 
 
 if __name__ == "__main__":

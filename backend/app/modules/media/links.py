@@ -154,7 +154,18 @@ def picture_stream(formats):
     )
 
 
-def platform(url, folder, progress, video_only=False, on_music=None):
+def credited_music(info):
+    return bool(
+        info.get("track")
+        or "Music" in (info.get("categories") or [])
+        or re.search(
+            r"(?im)^\s*[-• ]*(?:outro song!|(?:music|song|soundtrack)\s*(?:by\s|:| - ))",
+            info.get("description") or "",
+        )
+    )
+
+
+def platform(url, folder, progress, video_only=False, on_music=None, recovery=False):
     import yt_dlp
 
     blocked = None
@@ -169,7 +180,9 @@ def platform(url, folder, progress, video_only=False, on_music=None):
             blocked = "Select a single finished recording."
         elif info.get("has_drm"):
             blocked = "Protected media can't be imported."
-        elif info.get("track") or "Music" in (info.get("categories") or []):
+        elif credited_music(info):
+            if recovery:
+                blocked = "This recording credits a music track. Use an authorized local original for sound."
             if not video_only and on_music:
                 on_music()
             video_only = True
@@ -179,7 +192,19 @@ def platform(url, folder, progress, video_only=False, on_music=None):
         if video_only:
             yield picture_stream(ctx["formats"])
         else:
-            yield from standard(ctx)
+            selected = list(standard(ctx))
+            if (
+                selected
+                and selected[0].get("acodec") == "none"
+                and any(
+                    f.get("acodec") not in (None, "none") and not f.get("has_drm")
+                    for f in ctx["formats"]
+                )
+            ):
+                raise RuntimeError(
+                    "An audio stream was listed but could not be paired. Retry the import."
+                )
+            yield from selected
 
     streams = {}
 
@@ -243,6 +268,12 @@ def platform(url, folder, progress, video_only=False, on_music=None):
             raise ValueError(
                 "No downloadable video was returned. Check source availability and size."
             )
+        if (
+            not video_only
+            and info.get("acodec") not in (None, "none")
+            and not probe(files[0])["audio"]
+        ):
+            raise RuntimeError("The source audio did not merge. Retry the import.")
         if video_only and probe(files[0])["audio"]:
             files[0].unlink()
             raise ValueError("The selected video stream did not pass the silent video check.")
@@ -270,11 +301,11 @@ def platform(url, folder, progress, video_only=False, on_music=None):
         raise RuntimeError("Video host unavailable. Retry later.") from None
 
 
-def fetch(url, folder, progress, video_only=False, on_music=None):
+def fetch(url, folder, progress, video_only=False, on_music=None, recovery=False):
     try:
         with public_network():
             if site(url):
-                file, title = platform(url, folder, progress, video_only, on_music)
+                file, title = platform(url, folder, progress, video_only, on_music, recovery)
             else:
                 if video_only:
                     raise ValueError(NO_PICTURE_STREAM)

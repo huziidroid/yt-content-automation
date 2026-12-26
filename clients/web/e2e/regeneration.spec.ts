@@ -59,7 +59,9 @@ test("Cancel, change clip settings, return during processing and verify English 
       .poll(async () => (await detail()).generation.state, { timeout: 90000 })
       .toBe("done");
     await page.reload();
-    await page.locator(".run-config [data-slot='accordion-trigger']").click();
+    await page
+      .getByRole("button", { name: "Original video & clip settings" })
+      .click();
     for (const [name, value] of [
       ["Content", "Comedy"],
       ["Spoken language", "Hindi"],

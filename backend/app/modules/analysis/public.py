@@ -15,6 +15,16 @@ from .repeats import envelope, loop_length
 from .vision import labels
 
 
+def picture_detail(image):
+    small = cv2.resize(image, (96, 54), interpolation=cv2.INTER_AREA)
+    blue, green, red = cv2.split(small)
+    excess = cv2.subtract(red, cv2.max(green, blue))
+    # Count strongly red pixels. Compare to neighboring frames before using this cue.
+    fraction = float(((excess > 30) & (excess > 0.55 * red)).mean())
+    center = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)[7:-7, 8:-8]
+    return round(fraction, 4), float(cv2.Laplacian(center, cv2.CV_32F).var()) < 20
+
+
 def signals(src, info, folder, progress):
     duration = info["duration"]
     cv2.setNumThreads(2)
@@ -68,7 +78,27 @@ def signals(src, info, folder, progress):
                 else [round(float(x + w / 2) / width, 3) for x, y, w, h in faces[:, :4]]
             )
             motion = 0 if last is None else round(float(cv2.absdiff(image, last).mean()), 2)
-            frames.append(dict(motion=motion, cut=motion > 32, faces=centers, level=0))
+            bands = (
+                []
+                if faces is None
+                else [
+                    [round(float(y / height), 2), round(float((y + h) / height), 2)]
+                    for _, y, _, h in faces[:, :4]
+                ]
+            )
+            red, soft = picture_detail(image)
+            frames.append(
+                dict(
+                    motion=motion,
+                    red=red,
+                    soft=soft,
+                    cut=motion > 32,
+                    faces=centers,
+                    bands=bands,
+                    black=bool(thumbnails[-1].max() < 19),
+                    level=0,
+                )
+            )
             index = len(frames) - 1
             if vision and (
                 index - last_sample >= interval

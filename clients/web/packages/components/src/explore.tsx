@@ -9,12 +9,13 @@ import {
   TabsContent,
 } from "@studio/ui/shadcn/tabs";
 import { Select } from "@studio/ui/select";
-import { Watch, getClips, useOptions } from "./source";
-import { useState, useEffect } from "react";
+import { Watch, ClipSettings, getClips, useOptions } from "./source";
+import { memo, useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, Link } from "react-router";
 import { Bookmark, Search, Plus, Check, Play } from "lucide-react";
 import {
-  useData,
+  useExplore,
+  restartExplore,
   useProjects,
   useLibrary,
   useStatus,
@@ -22,9 +23,9 @@ import {
   send,
   notify,
 } from "@studio/core";
-import { Button, Title, Empty, Loading } from "@studio/ui";
+import { Button, Title, Empty, Loading, Pending } from "@studio/ui";
 import { clock } from "@studio/utils";
-import type { Video, Source, Project } from "@studio/types";
+import type { Video } from "@studio/types";
 
 export function Explore({ saved = false }: { saved?: boolean }) {
   const connection = useStatus();
@@ -71,24 +72,41 @@ export function Explore({ saved = false }: { saved?: boolean }) {
     language,
     channel,
   });
-  const api = useData<{ items: Video[]; updated: string; stale: boolean }>(
+  const path =
     saved || !status || (youtube && !status.youtube)
       ? ""
-      : "/explore?" + params,
-    3600000,
-  );
+      : "/explore?" + params;
+  const api = useExplore(path);
+  const pages = api.data?.pages;
+  const feed = useMemo(() => {
+    const seen = new Set<string>();
+    return pages?.flatMap((page) =>
+      page.items.filter((video) => {
+        if (seen.has(video.url)) return false;
+        seen.add(video.url);
+        return true;
+      }),
+    );
+  }, [pages]);
   const savedQuery = useLibrary();
   const library = savedQuery.data;
   const { data: projects } = useProjects();
   const navigate = useNavigate();
   const videos = saved
     ? library?.videos.filter((v) => v.saved).map((v) => v.info)
-    : api.data?.items;
+    : feed;
   const creators = library?.creators || [];
+  const byUrl = new Map(library?.videos.map((video) => [video.url, video]));
+  const bySource = new Map(
+    projects
+      ?.filter((project) => project.source)
+      .map((project) => [project.source, project] as const)
+      .reverse(),
+  );
+  const followedIds = new Set(creators.map((creator) => creator.channel));
   const items = videos?.filter(
     (v) =>
-      (!trusted ||
-        creators.some((c) => c.channel === (v.channel || v.creator))) &&
+      (!trusted || followedIds.has(v.channel || v.creator)) &&
       (!duration ||
         (duration === "around"
           ? !!v.duration && v.duration >= 480 && v.duration <= 720
@@ -99,21 +117,59 @@ export function Explore({ saved = false }: { saved?: boolean }) {
       (!saved ||
         (v.title + v.creator).toLowerCase().includes(query.toLowerCase())),
   );
-  const [pending, wait] = useState("");
+  const [selected, choose] = useState<Video | null>(null);
   const options = useOptions();
-  async function choose(v: Video) {
-    wait(v.url);
-    try {
-      const p = await getClips(v, options);
-      navigate("/projects/" + p.id);
-    } catch (e) {
-      notify((e as Error).message);
-    } finally {
-      wait("");
-    }
-  }
+  const bottom = useRef<HTMLDivElement>(null);
+  const {
+    hasNextPage,
+    fetchNextPage,
+    isFetchNextPageError,
+    isFetchingNextPage,
+  } = api;
+  const paused = !!(preview || selected) || (!channel && query.trim() !== q);
+  useEffect(() => {
+    const node = bottom.current;
+    if (
+      !node ||
+      !hasNextPage ||
+      paused ||
+      isFetchNextPageError ||
+      !("IntersectionObserver" in window)
+    )
+      return;
+    // Recheck after visible results grow, even if fast scrolling skipped a crossing.
+    // An entirely filtered page leaves the manual button without requesting in a loop.
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) void fetchNextPage({ cancelRefetch: false });
+      },
+      { rootMargin: "0px 0px 500px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [
+    path,
+    hasNextPage,
+    fetchNextPage,
+    paused,
+    isFetchNextPageError,
+    items?.length,
+  ]);
+
   return (
     <>
+      {selected && (
+        <ClipSettings
+          initial={options}
+          source={selected.title}
+          silent={!!selected.music}
+          close={() => choose(null)}
+          confirm={async (next) => {
+            const p = await getClips(selected, next);
+            navigate("/projects/" + p.id, { state: { options: next } });
+          }}
+        />
+      )}
       {preview && (
         <Watch
           video={preview}
@@ -159,7 +215,7 @@ export function Explore({ saved = false }: { saved?: boolean }) {
             className="row search"
             onSubmit={(e) => {
               e.preventDefault();
-              search(query);
+              search(query.trim());
               setChannel("");
             }}
           >
@@ -177,8 +233,8 @@ export function Explore({ saved = false }: { saved?: boolean }) {
                 setQuery(e.target.value);
               }}
             />
-            <Button $primary disabled={api.isFetching}>
-              <Search size={16} /> {api.isFetching ? "Searching…" : "Search"}
+            <Button $primary disabled={api.isLoading}>
+              <Search size={16} /> {api.isLoading ? "Searching…" : "Search"}
             </Button>
           </form>
           {!saved && (
@@ -288,10 +344,12 @@ export function Explore({ saved = false }: { saved?: boolean }) {
               ))}
             </div>
           )}
-          {!saved && api.data && (
+          {!saved && pages && (
             <p className="fresh">
-              {api.data.stale ? "Showing cached results" : "Updated"}{" "}
-              {new Date(api.data.updated).toLocaleTimeString()} ·{" "}
+              {pages.some((page) => page.stale)
+                ? "Showing cached results"
+                : "Updated"}{" "}
+              {new Date(pages[0].updated).toLocaleTimeString()} ·{" "}
               {youtube ? "YouTube" : "Internet Archive"} · Play here or download
               and clip on your Mac with permission.
             </p>
@@ -310,8 +368,8 @@ export function Explore({ saved = false }: { saved?: boolean }) {
             </Empty>
           ) : !saved && youtube && status && !status.youtube ? (
             <Empty>
-              <Link className="new" to="/settings#youtube">
-                Connect YouTube in Settings
+              <Link className="new" to="/settings/connectors#youtube">
+                Connect YouTube in Connectors
               </Link>
             </Empty>
           ) : !saved && (api.isLoading || !status) ? (
@@ -322,12 +380,12 @@ export function Explore({ saved = false }: { saved?: boolean }) {
                 "…"
               }
             />
-          ) : !saved && api.error ? (
+          ) : !saved && api.error && !pages ? (
             <Empty>
               {api.error.message}
               <Button onClick={() => api.refetch()}>Retry</Button>
               {youtube && (
-                <Link className="textlink" to="/settings#youtube">
+                <Link className="textlink" to="/settings/connectors#youtube">
                   Check connection
                 </Link>
               )}
@@ -335,123 +393,174 @@ export function Explore({ saved = false }: { saved?: boolean }) {
           ) : items?.length ? (
             <div className="studio-grid catalog">
               {items.map((v) => {
-                const ref = library?.videos.find((s) => s.url === v.url);
-                const used = ref && projects?.find((p) => p.source === ref.id);
-                const followed = creators.some(
-                  (c) => c.channel === (v.channel || v.creator),
-                );
+                const ref = byUrl.get(v.url);
+                const used = ref && bySource.get(ref.id);
+                const followed = followedIds.has(v.channel || v.creator);
                 return (
-                  <article className="card" key={v.url}>
-                    <Action
-                      variant="ghost"
-                      className="thumb"
-                      aria-label={"Play " + v.title}
-                      onClick={() => show(v)}
-                    >
-                      {v.image && (
-                        <img
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          src={v.image}
-                          alt=""
-                        />
-                      )}
-                      {v.duration && (
-                        <span className="duration">{clock(v.duration)}</span>
-                      )}
-                      <div className="hover">
-                        <Play fill="currentColor" />
-                      </div>
-                    </Action>
-                    <div className="cardtext">
-                      <Action
-                        variant="ghost"
-                        className="clip-title"
-                        onClick={() => show(v)}
-                      >
-                        <h3 title={v.title}>{v.title}</h3>
-                      </Action>
-                      <Action
-                        variant="ghost"
-                        className="creator"
-                        title={followed ? "Remove creator" : "Save creator"}
-                        onClick={() =>
-                          act(() =>
-                            send(
-                              "/explore/creator?" +
-                                new URLSearchParams({
-                                  name: v.creator,
-                                  channel: v.channel || v.creator,
-                                }),
-                            ),
-                          )
-                        }
-                      >
-                        {followed ? <Check size={14} /> : <Plus size={14} />}
-                        {v.creator}
-                      </Action>
-                      <p>
-                        {v.music && <span className="tag">Video only</span>}{" "}
-                        {v.count != null && Number(v.count).toLocaleString()}{" "}
-                        {v.metric}
-                        {v.likes != null &&
-                          " · " + Number(v.likes).toLocaleString() + " likes"}
-                        {v.comments != null &&
-                          " · " +
-                            Number(v.comments).toLocaleString() +
-                            " comments"}
-                        {" · "}
-                        {v.date}
-                      </p>
-                      <div className="row spread actions">
-                        <Button disabled={!!pending} onClick={() => choose(v)}>
-                          {pending === v.url ? "Starting…" : "Get clips"}
-                        </Button>
-                        {used?.asset && (
-                          <Link
-                            className="textlink"
-                            to={"/projects/" + used.id}
-                          >
-                            Open
-                          </Link>
-                        )}
-                        <Action
-                          variant="ghost"
-                          className="iconbtn"
-                          aria-label={ref?.saved ? "Unsave" : "Save"}
-                          onClick={() =>
-                            act(async () => {
-                              await send(
-                                "/explore/save?saved=" + !ref?.saved,
-                                v,
-                              );
-                              notify(
-                                ref?.saved
-                                  ? "Removed from saved"
-                                  : "Video saved",
-                              );
-                            })
-                          }
-                        >
-                          <Bookmark
-                            fill={ref?.saved ? "currentColor" : "none"}
-                          />
-                        </Action>
-                      </div>
-                    </div>
-                  </article>
+                  <VideoCard
+                    key={v.url}
+                    v={v}
+                    bookmarked={!!ref?.saved}
+                    followed={followed}
+                    projectId={used?.asset ? used.id : undefined}
+                    show={show}
+                    choose={choose}
+                  />
                 );
               })}
             </div>
-          ) : (
+          ) : !saved && hasNextPage ? null : (
             <Empty>
               {saved
                 ? "Find videos in Explore to save here."
                 : "No matching videos. Try a different filter."}
             </Empty>
           )}
+          {!saved && pages && (
+            <div className="explore-more" ref={bottom} aria-live="polite">
+              {isFetchingNextPage ? (
+                <Pending>Loading more videos…</Pending>
+              ) : isFetchNextPageError &&
+                (api.error as Error & { status?: number })?.status === 410 ? (
+                <>
+                  <span>{api.error?.message}</span>
+                  <Action
+                    variant="outline"
+                    onClick={() => {
+                      window.scrollTo({ top: 0 });
+                      void restartExplore(path);
+                    }}
+                  >
+                    Restart results
+                  </Action>
+                </>
+              ) : isFetchNextPageError ? (
+                <Problem
+                  message={"Couldn’t load more videos. " + api.error?.message}
+                  retry={() => fetchNextPage({ cancelRefetch: false })}
+                />
+              ) : hasNextPage ? (
+                <>
+                  {!items?.length && (
+                    <span>No matches in these results yet.</span>
+                  )}
+                  <Action
+                    variant="outline"
+                    onClick={() => fetchNextPage({ cancelRefetch: false })}
+                  >
+                    Load more videos
+                  </Action>
+                </>
+              ) : items?.length ? (
+                <>
+                  <span>You’ve reached the end.</span>
+                  <Action
+                    variant="ghost"
+                    onClick={() => window.scrollTo({ top: 0 })}
+                  >
+                    Back to top
+                  </Action>
+                </>
+              ) : null}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
     </>
   );
 }
+
+const VideoCard = memo(function VideoCard({
+  v,
+  bookmarked,
+  followed,
+  projectId,
+  show,
+  choose,
+}: {
+  v: Video;
+  bookmarked: boolean;
+  followed: boolean;
+  projectId?: string;
+  show: (video: Video) => void;
+  choose: (video: Video) => void;
+}) {
+  return (
+    <article className="card">
+      <Action
+        variant="ghost"
+        className="thumb"
+        aria-label={"Play " + v.title}
+        onClick={() => show(v)}
+      >
+        {v.image && (
+          <img
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            src={v.image}
+            alt=""
+          />
+        )}
+        {v.duration && <span className="duration">{clock(v.duration)}</span>}
+        <div className="hover">
+          <Play fill="currentColor" />
+        </div>
+      </Action>
+      <div className="cardtext">
+        <Action variant="ghost" className="clip-title" onClick={() => show(v)}>
+          <h3 title={v.title}>{v.title}</h3>
+        </Action>
+        <Action
+          variant="ghost"
+          className="creator"
+          title={followed ? "Remove creator" : "Save creator"}
+          onClick={() =>
+            act(() =>
+              send(
+                "/explore/creator?" +
+                  new URLSearchParams({
+                    name: v.creator,
+                    channel: v.channel || v.creator,
+                  }),
+              ),
+            )
+          }
+        >
+          {followed ? <Check size={14} /> : <Plus size={14} />}
+          {v.creator}
+        </Action>
+        <p>
+          {v.music && <span className="tag">Video only</span>}{" "}
+          {v.count != null && Number(v.count).toLocaleString()} {v.metric}
+          {v.likes != null &&
+            " · " + Number(v.likes).toLocaleString() + " likes"}
+          {v.comments != null &&
+            " · " + Number(v.comments).toLocaleString() + " comments"}
+          {" · "}
+          {v.date}
+        </p>
+        <div className="row spread actions">
+          <Button onClick={() => choose(v)}>Get clips</Button>
+          {projectId && (
+            <Link className="textlink" to={"/projects/" + projectId}>
+              Open
+            </Link>
+          )}
+          <Action
+            variant="ghost"
+            className="iconbtn"
+            aria-label={bookmarked ? "Unsave" : "Save"}
+            onClick={() =>
+              act(async () => {
+                await send("/explore/save?saved=" + !bookmarked, v);
+                notify(bookmarked ? "Removed from saved" : "Video saved");
+              })
+            }
+          >
+            <Bookmark fill={bookmarked ? "currentColor" : "none"} />
+          </Action>
+        </div>
+      </div>
+    </article>
+  );
+});

@@ -38,12 +38,16 @@ test("Live YouTube pilot through ten local clips and verified download", async (
   await page.goto("/");
   await page.getByRole("button", { name: "Clip settings" }).click();
   await select(page, "Target length", "20 seconds");
+  await select(page, "Clip count", "Up to 10");
   await select(page, "Spoken language", "English");
   await page.getByRole("button", { name: "Done" }).click();
   const start = Date.now();
   const prior = await (await page.request.get("/api/v1/jobs")).json();
   await page.getByLabel("Source link").fill("https://youtu.be/1EQ7PzTgEMY");
   await page.getByRole("button", { name: /Get (streaming )?clips/ }).click();
+  await page
+    .getByRole("button", { name: "Generate clips", exact: true })
+    .click();
   await page.waitForURL(/\/projects\/[a-f0-9]+$/, { timeout: 20000 });
   await expect(
     page.getByRole("heading", { level: 1, name: /Backroom Comics/ }),
@@ -129,7 +133,11 @@ test("Live YouTube pilot through ten local clips and verified download", async (
   await top.getByRole("button", { name: "keep", exact: true }).click();
   await page.getByRole("radio", { name: "Kept · 1" }).click();
   await expect(page.locator(".draft")).toHaveCount(1);
-  await top.getByText("Watch in context").click();
+  await top.getByRole("button", { name: /Clip details/ }).click();
+  await page
+    .getByRole("dialog", { name: "Clip details" })
+    .getByText("Watch in context")
+    .click();
   await expect
     .poll(() =>
       top.locator("video").evaluate((v: HTMLVideoElement) => v.paused),

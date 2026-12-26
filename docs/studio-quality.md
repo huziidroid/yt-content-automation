@@ -2,6 +2,8 @@
 
 Aim for three distinct clips that a creator can publish with minimal correction. Use [Kixy's public workflow](https://kixy.ai/tools/youtube-shorts-clipper) for the link, upload, automatic cuts, framing and caption baseline. Use the [paired review protocol](editorial-quality.md) to compare quality when matching exports become available.
 
+See the [five-milestone trial](clipping-milestones.md) for the current Studio preset, gameplay layouts, local model comparison and rerun instructions.
+
 ## Interface decisions
 
 - **Create clips and Projects.** Lead with the source. Keep duration, count and aspect ratio visible. Put secondary options in Clip settings and keep both views in sync. Keep destructive actions separate from navigation.
@@ -16,7 +18,7 @@ Changes apply to new runs. Use `make models` to install local weights on a new A
 | Priority | Delivered | What to check next |
 | --- | --- | --- |
 | P0 · Story selection | Rank complete replies and turns, suppress overlapping or similar passages and show a reason for each pick. Keep the ending when trying another recorded opening. | Blind review the first three cuts per source. Count incomplete or repeated stories as failures. |
-| P0 · Visual context | **Analyze scenes locally** runs [SmolVLM 500M](https://huggingface.co/mlx-community/SmolVLM-500M-Instruct-4bit) with [MLX VLM](https://github.com/Blaizzy/mlx-vlm). It describes three frames around each shortlisted peak and caches the result. This slower step is opt-in. | Check the description against the frames. Sparse sampling can miss brief actions and infer an incorrect scene. Compare visual queries with the switch on and off. |
+| P0 · Visual context | Studio prefers Qwen3-VL 2B when installed with `make studio-vision`. Otherwise **Analyze scenes locally** runs [SmolVLM 500M](https://huggingface.co/mlx-community/SmolVLM-500M-Instruct-4bit) with [MLX VLM](https://github.com/Blaizzy/mlx-vlm). It describes three frames around each shortlisted peak and caches the result. This slower step is opt-in. | Check the description against the frames. Sparse sampling can miss brief actions and infer an incorrect scene. Compare visual queries with the switch on and off. |
 | P0 · Hindi and Hinglish | **Hindi · Enhanced** uses [Qwen3 ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B), longer context up to 28 seconds, pause-aware boundaries and spelling hints. Use heard=preferred for explicit corrections. Caption language is separate. | Use corrected transcripts for a blinded [evaluation of recognition errors in Indic languages](https://arxiv.org/abs/2203.16601). Count names, meaning changes and missed English phrases separately. |
 | P0 · Active speaker | **Follow the speaker** on eligible vertical interviews combines synchronized audio and face crops with [Light-ASD](https://github.com/Junhua-Liao/Light-ASD). Installation checks the local ONNX conversion against the upstream network. Mouth motion and wider layouts remain fallbacks. | Label speaker changes, interruptions and offscreen speech. Measure missed changes, wrong crops and unnecessary switches per minute. |
 | P1 · Opening comparison | Compare the first three seconds of the original and up to two eligible alternatives using speech, motion and context. Review shows the recommendation. The creator controls the trim. | Track whether reviewers prefer the recommendation. The rule does not predict retention or run an audience experiment. |

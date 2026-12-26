@@ -11,6 +11,7 @@ from temporalio.worker import Worker
 
 from app.core.db import Session
 from app.core.registry import metadata as metadata
+from app.modules.automations.activities import publish_step
 from app.modules.jobs.activities import mark_failed, stage
 from app.modules.jobs.public import TERMINAL, Job
 from app.modules.jobs.workflows import StudioRun
@@ -61,12 +62,20 @@ async def main():
             client = await Client.connect(
                 os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:17233"), namespace="studio"
             )
-            async with Worker(
-                client,
-                task_queue=QUEUE,
-                workflows=[StudioRun],
-                activities=[stage, mark_failed, provider_step],
-                max_concurrent_activities=3,
+            async with (
+                Worker(
+                    client,
+                    task_queue=QUEUE,
+                    workflows=[StudioRun],
+                    activities=[stage, mark_failed, provider_step],
+                    max_concurrent_activities=3,
+                ),
+                Worker(
+                    client,
+                    task_queue=QUEUE + "-uploads",
+                    activities=[publish_step],
+                    max_concurrent_activities=2,
+                ),
             ):
                 await dispatch(client)
         except Exception:
