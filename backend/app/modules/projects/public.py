@@ -4,12 +4,12 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column as col
 
-from app.core.db import Base
+from app.core.db import Base, Scoped
 
 Rights = Literal["Personal review", "I own this recording", "Licensed for editing", "Public domain"]
 
 
-class Project(Base):
+class Project(Scoped, Base):
     __tablename__ = "projects"
     title = col(String, nullable=False)
     deleted_at = col(DateTime(timezone=True))

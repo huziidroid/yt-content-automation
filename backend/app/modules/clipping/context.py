@@ -28,7 +28,7 @@ def vectors(texts):
     return np.concatenate(result)
 
 
-def rerank(candidates, prompt):
+def rerank(candidates, prompt, focus=""):
     if not candidates:
         return
     if not EMBED.exists() or not TOKENIZER.exists():
@@ -56,13 +56,16 @@ def rerank(candidates, prompt):
             c["score"] = 0
         del candidates[cap:]
     passages = [c["passage"] or c["visual_terms"] for c in candidates]
-    embeddings = vectors(passages + ([prompt] if prompt else []))
+    target = prompt or focus
+    embeddings = vectors(passages + ([target] if target else []))
     rows = embeddings[: len(passages)]
     topic = rows.mean(axis=0)
     topic /= max(np.linalg.norm(topic), 1e-9)
     relevance = rows @ topic
     if prompt:
         relevance = 0.2 * relevance + 0.8 * (rows @ embeddings[-1])
+    elif focus:
+        relevance = 0.8 * relevance + 0.2 * (rows @ embeddings[-1])
     for c, sim, vector in zip(candidates, relevance, rows, strict=True):
         if c.get("story") and len(c["passage"].split()) >= 12:
             c["_vector"] = vector
@@ -73,4 +76,10 @@ def rerank(candidates, prompt):
             sim = max(sim, 0.85 * len(terms & visible) / max(1, len(terms)))
         weight = 0.56 if prompt else 0.28
         c["score"] = int(round((1 - weight) * c["score"] + weight * 100 * max(0, min(1, sim))))
-        c["reason"] += " Ranked against " + ("your topic." if prompt else "the wider conversation.")
+        c["reason"] += " Ranked against " + (
+            "your topic."
+            if prompt
+            else "the conversation and your niche."
+            if focus
+            else "the wider conversation."
+        )

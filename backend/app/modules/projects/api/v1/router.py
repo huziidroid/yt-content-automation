@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.core.db import DATA, Session, now, uid
 from app.modules.assets.public import Asset
 from app.modules.captions.public import usable_cues
+from app.modules.clipping.brief import snapshot
 from app.modules.clipping.public import Draft
 from app.modules.editor.public import Revision
 from app.modules.editor.schemas import CaptionTheme, Cue
@@ -45,6 +46,7 @@ class ClipOptions(BaseModel):
     storyMode: bool = False
     fresh: bool = False
     personalize: bool = False
+    destination: str = Field("", pattern=r"^([0-9a-f]{32})?$")
     master: bool = False
     genre: Literal[
         "Auto",
@@ -102,7 +104,7 @@ class ClipOptions(BaseModel):
             previous = cue.end
         if self.captionLanguage == "en":
             self.storyMode = False
-        if self.genre in ("Sport", "Demonstration"):
+        if self.genre == "Sport":
             self.editorial = False
         if (
             self.framing in ("fit", "blur")
@@ -224,7 +226,7 @@ def generate(db, project, options):
         db,
         project.id,
         "clip",
-        options.model_dump() | {"asset": project.asset},
+        snapshot(db, options) | {"asset": project.asset},
         "first-" + project.asset,
     )
 
@@ -240,7 +242,9 @@ def download(db, p, url, options, key):
     )
     if prior:
         return prior.brief()
-    return submit(db, p.id, "download", {"url": url, "generate": options.model_dump()}, key).brief()
+    return submit(
+        db, p.id, "download", {"url": url, "generate": snapshot(db, options)}, key
+    ).brief()
 
 
 @router.post("/from-link")
@@ -352,7 +356,7 @@ def upload_file(pid, file, options):
                     db,
                     pid,
                     "import",
-                    {"asset": asset.id, "generate": settings.model_dump() if settings else None},
+                    {"asset": asset.id, "generate": snapshot(db, settings) if settings else None},
                     key,
                 )
             )
@@ -392,7 +396,14 @@ def current_generation(db, pid):
             Artifact.job == job, Artifact.step == "transcript"
         )
     )
-    return dict(id=job, state=state, options=visible, corrected=bool(corrected), spoken=spoken)
+    return dict(
+        id=job,
+        state=state,
+        profileVersion=params.get("brief", {}).get("version"),
+        options=visible,
+        corrected=bool(corrected),
+        spoken=spoken,
+    )
 
 
 @router.get("/{pid}")
@@ -491,7 +502,7 @@ def restore_audio(pid: str):
             db,
             copy.id,
             "download",
-            dict(url=url, generate=options.model_dump(), restoreAsset=asset.id),
+            dict(url=url, generate=snapshot(db, options), restoreAsset=asset.id),
             "restore-" + pid,
         )
         return {"project": copy.id}
@@ -524,7 +535,7 @@ def queue_clip(db, p, params, key):
         )
     if params.corrected and params.corrected[-1].end > db.get(Asset, p.asset).info["duration"]:
         raise HTTPException(422, "Subtitles must use timestamps from this recording.")
-    settings = params.model_dump() | {"asset": p.asset}
+    settings = snapshot(db, params) | {"asset": p.asset}
     active = db.scalar(
         select(Job)
         .filter_by(project=pid, kind="clip", params=settings)

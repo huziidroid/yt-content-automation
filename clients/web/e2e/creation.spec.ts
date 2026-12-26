@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace";
 import { execFileSync } from "node:child_process";
 
 test("Confirm a file, save an edit, reload the preview and restore the project", async ({

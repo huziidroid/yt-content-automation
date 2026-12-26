@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace";
 
 test("Open a local recording, choose a clip, adjust it and export a named revision", async ({
   page,

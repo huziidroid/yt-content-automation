@@ -32,13 +32,19 @@ type Quote = {
 };
 const dollars = (cents: number) => "$" + (cents / 100).toFixed(2);
 function Connection({ name, connected }: { name: string; connected: boolean }) {
+  const [confirm, ask] = useState(false);
   const [busy, wait] = useState(false),
     [error, fail] = useState("");
   return (
     <form
       className="provider-key"
+      id={"provider-key-" + name}
       onSubmit={async (e) => {
         e.preventDefault();
+        if (connected && !confirm) {
+          ask(true);
+          return;
+        }
         const form = e.currentTarget;
         const key = String(new FormData(form).get("key") || "");
         wait(true);
@@ -55,6 +61,7 @@ function Connection({ name, connected }: { name: string; connected: boolean }) {
           fail((e as Error).message);
         } finally {
           wait(false);
+          ask(false);
         }
       }}
     >
@@ -81,6 +88,31 @@ function Connection({ name, connected }: { name: string; connected: boolean }) {
           "Test & connect"
         )}
       </Button>
+      {connected && confirm && (
+        <Modal
+          title={"Disconnect " + name + "?"}
+          close={() => ask(false)}
+          busy={busy}
+        >
+          <p>
+            This removes the key from this Mac for every niche. New requests to
+            this provider need a new key. Publishing and reports stay connected.
+          </p>
+          <div className="row actions">
+            <Button type="button" disabled={busy} onClick={() => ask(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              form={"provider-key-" + name}
+              disabled={busy}
+            >
+              {busy ? "Disconnecting…" : "Remove key"}
+            </Button>
+          </div>
+        </Modal>
+      )}
       {error && <Problem message={error} />}
     </form>
   );
@@ -296,7 +328,7 @@ export function ProviderTools({ p, drafts }: { p: Detail; drafts: Draft[] }) {
           {!quote && error && <Problem message={error} />}
         </>
       ) : (
-        <Link className="textlink" to="/settings/connectors#models">
+        <Link className="textlink" to="/settings/connectors#external">
           Connect Gemini or a video provider →
         </Link>
       )}

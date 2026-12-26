@@ -9,8 +9,11 @@ from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.worker import Worker
 
-from app.core.db import Session
+from app.core.db import ADMIN, Session, verify_isolation, workspace
 from app.core.registry import metadata as metadata
+from app.modules.analytics.activities import dispatch as sync_dispatch
+from app.modules.analytics.activities import refresh_report
+from app.modules.analytics.workflows import RefreshReports
 from app.modules.automations.activities import publish_step
 from app.modules.jobs.activities import mark_failed, stage
 from app.modules.jobs.public import TERMINAL, Job
@@ -23,7 +26,7 @@ QUEUE = "studio-native"
 async def dispatch(client):
     while True:
         try:
-            with Session.begin() as db:
+            with workspace(ADMIN), Session.begin() as db:
                 db.execute(
                     text(
                         "insert into settings(id,created,value) values('worker',now(), '{}') on conflict(id) do update set created=now() where settings.created < now()-interval '10 seconds'"
@@ -49,7 +52,7 @@ async def dispatch(client):
                     )
                 except WorkflowAlreadyStartedError:
                     pass
-                with Session.begin() as db:
+                with workspace(ADMIN), Session.begin() as db:
                     db.get(Job, job.id).pending = False
         except Exception:
             logging.exception("Workflow handoff pending")
@@ -57,12 +60,20 @@ async def dispatch(client):
 
 
 async def main():
+    verify_isolation()
     while True:
         try:
             client = await Client.connect(
                 os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:17233"), namespace="studio"
             )
             async with (
+                Worker(
+                    client,
+                    task_queue="studio-analytics",
+                    workflows=[RefreshReports],
+                    activities=[refresh_report],
+                    max_concurrent_activities=2,
+                ),
                 Worker(
                     client,
                     task_queue=QUEUE,
@@ -77,7 +88,9 @@ async def main():
                     max_concurrent_activities=2,
                 ),
             ):
-                await dispatch(client)
+                async with asyncio.TaskGroup() as group:
+                    group.create_task(sync_dispatch(client))
+                    group.create_task(dispatch(client))
         except Exception:
             logging.exception("Retrying Temporal connection")
             await asyncio.sleep(4)

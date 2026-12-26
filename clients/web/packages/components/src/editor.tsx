@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { act, send, notify, useData } from "@studio/core";
 import { Button, Empty, Loading, Modal, Pending, Problem } from "@studio/ui";
-import { clock, media } from "@studio/utils";
+import { clock, media, activeNiche } from "@studio/utils";
 import type { Cue, Edit, Detail, Media, Revision, Job } from "@studio/types";
 import type { Preset } from "./system";
 
@@ -248,6 +248,7 @@ function Workspace({
         "stack",
         "blur",
         "stage",
+        "detail",
         "reaction",
         "slides",
         "night",
@@ -347,20 +348,26 @@ function Workspace({
         );
         return;
       }
-      if (edit.layout === "stage") {
+      if (edit.layout === "stage" || edit.layout === "detail") {
         const width = canvas.width,
           height = canvas.height;
         const lower = Math.round(height / 6) * 2,
-          upper = height - lower;
+          upper =
+            edit.layout === "detail"
+              ? Math.round(height * 0.21) * 2
+              : height - lower;
         const x = cameraCenter(edit, v.currentTime);
-        const scale = Math.max(width / v.videoWidth, upper / v.videoHeight);
+        const scale = Math.max(
+          ((edit.layout === "detail" ? 2 : 1) * width) / v.videoWidth,
+          upper / v.videoHeight,
+        );
         const w = width / scale,
           h = upper / scale;
         const left = Math.max(
           0,
           Math.min(v.videoWidth - w, (x * v.videoWidth) / 100 - w / 2),
         );
-        ctx.fillStyle = "black";
+        ctx.fillStyle = edit.layout === "detail" ? "#10121c" : "black";
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(
           v,
@@ -376,7 +383,13 @@ function Workspace({
         const fit = Math.min(width / v.videoWidth, lower / v.videoHeight);
         const fw = v.videoWidth * fit,
           fh = v.videoHeight * fit;
-        ctx.drawImage(v, (width - fw) / 2, upper + (lower - fh) / 2, fw, fh);
+        ctx.drawImage(
+          v,
+          (width - fw) / 2,
+          height - lower + (lower - fh) / 2,
+          fw,
+          fh,
+        );
         return;
       }
       if (edit.layout === "night" || edit.layout === "action") {
@@ -504,6 +517,8 @@ function Workspace({
   const activeCue = edit.cues.findIndex((c) => time >= c.start && time < c.end);
   const cutKey =
     "reel-" +
+    activeNiche +
+    "-" +
     project.id +
     "-" +
     (new URLSearchParams(location.search).get("revision") ||
@@ -1090,6 +1105,7 @@ function Workspace({
                 "stack",
                 "blur",
                 "stage",
+                "detail",
                 "reaction",
                 "slides",
                 "night",
@@ -1117,6 +1133,7 @@ function Workspace({
               "stack",
               "blur",
               "stage",
+              "detail",
               "reaction",
               "slides",
               "night",
@@ -1140,6 +1157,13 @@ function Workspace({
               time >= edit.start &&
               time < Math.min(edit.end, edit.start + 3) && (
                 <div
+                  style={
+                    edit.layout === "detail" &&
+                    edit.position === "middle" &&
+                    edit.headline.length <= 20
+                      ? { top: "58.6%" }
+                      : undefined
+                  }
                   className={
                     "caption headline " +
                     (edit.position === "middle" ||
@@ -1313,6 +1337,7 @@ function Workspace({
               ["night", "Low-light gameplay"],
               ["action", "Wide close-up"],
               ["stage", "Close-up + wide shot"],
+              ["detail", "Detail + full screen"],
               ["fill", "Fill and crop"],
               ...(edit.ratio === "9:16" && m.width / m.height >= 1.55
                 ? [
@@ -1323,7 +1348,14 @@ function Workspace({
                 : []),
             ]}
             value={edit.layout}
-            onChange={(v) => change({ layout: v as Edit["layout"] })}
+            onChange={(v) =>
+              change({
+                layout: v as Edit["layout"],
+                ...(v === "detail"
+                  ? { position: "middle" as const, size: 15 }
+                  : {}),
+              })
+            }
           />
           {edit.layout === "fill" && (
             <label className="switch">
@@ -1347,7 +1379,7 @@ function Workspace({
               onChange={(v) => change({ x: Number(v) })}
             />
           )}
-          {["fill", "stage"].includes(edit.layout) && (
+          {["fill", "stage", "detail"].includes(edit.layout) && (
             <label>
               {edit.focus?.length ? "Auto focus" : "Subject position"} · {focus}
               %

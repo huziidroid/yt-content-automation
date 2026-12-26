@@ -74,11 +74,18 @@ def test_same_payoff_and_older_keeps():
 
 def test_opt_in_preferences_count_independent_sources():
     rows = [(asset, "keep", 0, 20, "Question", "p", "Gaming") for asset in "aabc"]
-    db = SimpleNamespace(execute=lambda stmt: iter(rows))
-    assert preferences(db, "x", {}) == {}
-    assert preferences(db, "x", {"personalize": True})["preferences"] == {("Gaming", "Question"): 5}
-    rows.pop()
-    assert preferences(db, "x", {"personalize": True})["preferences"] == {}
+    from app.core.db import workspace
+
+    brief = {"learnFrom": "2026-01-01T00:00:00+00:00"}
+    db = SimpleNamespace(
+        execute=lambda stmt: iter(rows), get=lambda *args: SimpleNamespace(profile=brief)
+    )
+    with workspace("a" * 32):
+        assert preferences(db, "x", {}) == {}
+        opts = {"personalize": True, "brief": brief}
+        assert preferences(db, "x", opts)["preferences"] == {("Gaming", "Question"): 5}
+        rows.pop()
+        assert preferences(db, "x", opts)["preferences"] == {}
 
 
 def test_motion_peak_beats_continuous_camera_movement():

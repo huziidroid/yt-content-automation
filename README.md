@@ -19,6 +19,10 @@ Setup installs locked dependencies and downloads verified Whisper Small, Large v
 
 The local [API reference](http://127.0.0.1:8310/docs) lists all commands. The development servers bind to loopback for one local user. Do not expose them to a network. The application is a development build with no multiuser access controls.
 
+## Choose an audience
+
+Create a [niche workspace](docs/niche-workspaces.md) before importing footage. Use **Settings → Niche → Review inbox** to assign existing projects and accounts. Each niche can have one YouTube channel and one Instagram professional profile. Use the sidebar to switch or create a niche.
+
 ## Try a project
 
 1. Paste a public video URL on **Create clips** and choose **Get clips**. Alternatively select **Upload video** or drop a recording. **Clip settings** is optional. Uploads support MP4, MOV, WebM, MKV, AVI, OGV and M4V.
@@ -87,8 +91,12 @@ Keep clips on the latest run and choose **Export kept previews** for full-size c
 
 Use `make check` for backend tests, architecture checks, formatting, TypeScript and the production build. Use `make benchmark` for read-only job timing reports and a rollback-only PostgreSQL benchmark. The real-footage tests described in the [release checks](docs/release-checks.md) create local drafts, revisions and exports.
 
+## Analytics
+
+Open **Settings → Connectors → Analytics access** for the current niche. Enable reporting for each desired account. Confirmed Studio posts appear in **Analytics**. Choose **Editorial review** to set a preference, then select that same audience and format under personalization in **Get clips**. See [setup, privacy and test results](docs/analytics-release.md).
+
 ## Backup and recovery
 
 Stop the API and worker before running `make backup`. This stops the Temporal service temporarily, dumps all three databases, copies managed media and credentials into a private timestamped directory beneath `~/Movies/Reel Backups` and restarts Temporal. Protect that backup like your original footage and keep a copy off the computer. If a custom backup path is used, choose one outside the media directory.
 
-For recovery, use an empty installation with matching container versions. Restore the private credentials file to `infra/.env`. Start only PostgreSQL, run `docker compose -f infra/compose.yaml exec -T postgres bash < infra/postgres/init.sh`, then restore each dump with `docker compose -f infra/compose.yaml exec -T postgres pg_restore --exit-on-error -U postgres -d DATABASE < DATABASE.dump` using the matching database names. Copy the backup's media contents to the configured media directory and run `make dev`. Verify a project, transcript and completed export before resuming work. The database-only restore check in `tests/benchmarks/restore.sh` always uses a separate disposable container.
+For recovery, use an empty installation with matching container versions. Restore the private credentials file to `infra/.env`. Start only PostgreSQL, run `docker compose -f infra/compose.yaml exec -T postgres bash < infra/postgres/init.sh`, then restore each dump with `docker compose -f infra/compose.yaml exec -T postgres pg_restore --exit-on-error -U postgres -d DATABASE < DATABASE.dump` using the matching database names. Before starting the app, run `docker compose -f infra/compose.yaml exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d studio < infra/after-restore.sql` on the restored database. This removes any backed-up analytics grants and cached reports. Reauthorize analytics separately. Copy the backup's media contents to the configured media directory and run `make dev`. Verify a project, transcript and completed export before resuming work. The database-only restore check in `tests/benchmarks/restore.sh` always uses a separate disposable container.

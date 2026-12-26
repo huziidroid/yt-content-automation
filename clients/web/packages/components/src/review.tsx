@@ -1,7 +1,6 @@
 import { UploadClip } from "./upload";
 import { ClipDetails } from "./clip-details";
 import { Switch } from "@studio/ui/shadcn/switch";
-import { Published } from "./analytics";
 import { useEffect } from "react";
 import { Button as Action } from "@studio/ui/shadcn/button";
 import { Input } from "@studio/ui/shadcn/input";
@@ -126,7 +125,6 @@ export function Review() {
   const [previous, selectRun] = useState("");
   const [configOpen, setConfigOpen] = useState<boolean | null>(null);
   const original = useRef<HTMLVideoElement>(null);
-  const channel = useData<{ name?: string }>("/analytics");
   useEffect(() => {
     if (configOpen === false) original.current?.pause();
   }, [configOpen]);
@@ -345,6 +343,8 @@ export function Review() {
                   : "Last settings"}
           </b>
           <span>
+            {p.generation.profileVersion &&
+              "Profile v" + p.generation.profileVersion + " · "}
             {options.genre} · {options.quality} · Up to {options.limit} clips ·
             ~{options.length}s · {options.ratio} ·{" "}
             {options.framing === "blur"
@@ -545,7 +545,6 @@ export function Review() {
                         rank={order(d.id)}
                       />
                     )}
-                    {channel.data?.name && <Published draft={d} />}
                     <div className="row actions">
                       <Link className="new" to={"edit?draft=" + d.id}>
                         <PenLine size={15} />
@@ -579,6 +578,42 @@ export function Review() {
                         </Action>
                       ))}
                     </div>
+                    {["keep", "reject"].includes(d.decision) && (
+                      <Select
+                        label={
+                          d.decision === "keep"
+                            ? "What worked? (optional)"
+                            : "What needs work? (optional)"
+                        }
+                        items={[
+                          ["", "No reason selected"],
+                          ["opening", "Opening"],
+                          ["context", "Context"],
+                          ["ending", "Ending"],
+                          ["captions", "Captions"],
+                          ["framing", "Framing"],
+                          ["pace", "Pacing"],
+                          ["repeat", "Repetition"],
+                          ["audience", "Audience fit"],
+                        ]}
+                        value={d.info.reviewReason || ""}
+                        onChange={(reason) =>
+                          act(() =>
+                            send(
+                              "/drafts/" +
+                                d.id +
+                                "?" +
+                                new URLSearchParams({
+                                  decision: d.decision,
+                                  reason,
+                                }),
+                              {},
+                              "patch",
+                            ),
+                          )
+                        }
+                      />
+                    )}
                   </div>
                 </article>
               ))}

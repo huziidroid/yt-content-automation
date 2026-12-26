@@ -9,7 +9,8 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.core.db import Session, now
+from app.core.db import InactiveWorkspace, Session, now, workspace
+from app.modules.niches.public import Niche
 from app.modules.projects.public import Project
 
 from .public import Source, YouTubeHistory
@@ -142,10 +143,23 @@ def history(source=None):
         ]
 
 
+def refresh_sources():
+    from app.core.db import ADMIN
+
+    with workspace(ADMIN), Session() as db:
+        owners = list(db.scalars(select(Niche.id).where(Niche.archived.is_(False))))
+    for owner in owners:
+        try:
+            with workspace(owner):
+                sync()
+        except InactiveWorkspace:
+            continue
+
+
 async def monitor():
     while True:
         try:
-            await asyncio.to_thread(sync)
+            await asyncio.to_thread(refresh_sources)
         except Exception:
             logging.exception("YouTube counter refresh interrupted")
         await asyncio.sleep(60)

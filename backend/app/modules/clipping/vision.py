@@ -7,7 +7,7 @@ import re
 import sys
 from tempfile import NamedTemporaryFile
 
-from app.core.db import DATA
+from app.core.db import DATA, niche_id
 from app.modules.captions.public import source_time
 from app.modules.runtime.local_models import VISION
 
@@ -126,7 +126,7 @@ def describe(src, candidates, progress, frames=None, bundle=VISION):
     from mlx_vlm import generate, load
     from mlx_vlm.prompt_utils import apply_chat_template
 
-    path = DATA / "analysis" / "storyboards"
+    path = DATA / "analysis" / niche_id() / "storyboards"
     path.mkdir(parents=True, exist_ok=True)
     model = None
     capture = cv2.VideoCapture(str(src))
@@ -136,7 +136,9 @@ def describe(src, candidates, progress, frames=None, bundle=VISION):
             question = GAME_QUESTION if c.get("genre") == "Gaming" else QUESTION
             if c.get("wholeClip"):
                 question = QUESTION
-            check_impact = c.get("genre") == "Gaming" and c.get("impact")
+            check_impact = c.get("genre") == "Gaming" and (
+                c.get("impact") or (c.get("passage") and bundle.name.startswith("Qwen3"))
+            )
             if check_impact:
                 later = aftermath(c["peak"], c["end"])
                 check_impact = bool(later)

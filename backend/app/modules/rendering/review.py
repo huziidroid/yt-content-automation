@@ -4,7 +4,7 @@ import os
 
 import numpy as np
 
-from app.modules.captions.public import output_time
+from app.modules.captions.public import reading_speed
 from app.modules.media.public import ffmpeg
 from app.modules.media.sound import health
 
@@ -51,17 +51,7 @@ def inspect_export(path, meta, edit):
         and np.mean(np.abs(np.diff(frames[-3:].astype(float), axis=0))) < 0.7
     ):
         flags.append("Nearly static ending. Check for a freeze or end card.")
-    active = []
-    if edit.get("captions", "off") != "off":
-        for cue in edit.get("cues", []):
-            a = max(edit["start"], cue["start"])
-            b = min(edit["end"], cue["end"])
-            if b <= a:
-                continue
-            start, end = output_time(a, edit), output_time(b, edit)
-            if end > start:
-                active.append((start, end, len(cue["text"].split())))
-    fast = sum(n >= 3 and n / (b - a) > 4.5 for a, b, n in active)
+    active, fast = reading_speed(edit)
     if fast:
         flags.append(f"Fast captions in {fast} passage(s). Check reading time.")
     if active and active[0][0] > 3:

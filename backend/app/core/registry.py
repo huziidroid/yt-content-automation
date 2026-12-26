@@ -3,6 +3,8 @@ from importlib import import_module
 from app.core.db import Base
 
 for module in (
+    "niches",
+    "analytics",
     "projects",
     "assets",
     "jobs",

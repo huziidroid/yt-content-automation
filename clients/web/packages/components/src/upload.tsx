@@ -232,6 +232,36 @@ function Composer({
   const [feed, share] = useState(true),
     [frame, pick] = useState(0);
   const [error, fail] = useState("");
+  const warnings = [
+    ...new Set(
+      [
+        ...(info.checks ?? []),
+        info.postNotice,
+        info.visualWarning,
+        info.speakerWarning,
+      ].filter(Boolean),
+    ),
+  ];
+  const fingerprint = JSON.stringify([
+    draft.id,
+    info.revision,
+    headline,
+    description,
+    caption,
+    destinations,
+    frame,
+    thumbnail,
+    privacy,
+    audience,
+    feed,
+    synthetic,
+    notify,
+    mode,
+    when,
+    warnings,
+  ]);
+  const [confirmed, confirm] = useState("");
+  const reviewed = confirmed === fingerprint;
   const player = useRef<HTMLVideoElement>(null);
   const yt = selected.some((item) => item.platform === "youtube"),
     ig = selected.some((item) => item.platform === "instagram");
@@ -256,6 +286,7 @@ function Composer({
       await send("/automations/clips/" + draft.id, {
         request,
         revision: info.revision,
+        reviewed,
         mode,
         at: mode === "schedule" ? new Date(when).toISOString() : null,
         targets: selected.map(({ platform: p, id }) =>
@@ -294,13 +325,8 @@ function Composer({
       <div className="publish-form" inert={busy}>
         <div className="row spread">
           <h3>Destinations · {selected.length} selected</h3>
-          <Link
-            className="textlink"
-            to="/settings/connectors"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Manage accounts ↗
+          <Link className="textlink" to="/settings/connectors">
+            Manage accounts{" "}
           </Link>
         </div>
         <ToggleGroup
@@ -369,7 +395,7 @@ function Composer({
             )}
           </div>
         </div>
-        {info.postNotice && <p className="hint">{info.postNotice}</p>}
+
         {yt && (
           <section>
             <h3>YouTube · {names("youtube")}</h3>
@@ -525,6 +551,23 @@ function Composer({
             </p>
           )}
         </section>
+        {warnings.length > 0 && (
+          <section>
+            <h3>Check before publishing</h3>
+            <ul>
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            <label className="switch">
+              <Switch
+                checked={reviewed}
+                onCheckedChange={(value) => confirm(value ? fingerprint : "")}
+              />
+              I reviewed the clip, captions and post details
+            </label>
+          </section>
+        )}
       </div>
       {setup && (
         <Schedule
@@ -546,6 +589,7 @@ function Composer({
           $primary
           disabled={
             busy ||
+            (warnings.length > 0 && !reviewed) ||
             stale ||
             !destinations.length ||
             (yt && !headline.trim()) ||

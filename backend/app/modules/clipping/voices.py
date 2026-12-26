@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.core.db import Session
+from app.core.db import Session, preference_key
 from app.modules.settings.public import Setting
 
 router = APIRouter(prefix="/creator-voices", tags=["editing"])
@@ -26,7 +26,7 @@ class Example(BaseModel):
 
 
 def key(name):
-    return "creator:" + hashlib.sha256(name.strip().casefold().encode()).hexdigest()
+    return preference_key("creator:") + hashlib.sha256(name.strip().casefold().encode()).hexdigest()
 
 
 def observe(example):
@@ -66,7 +66,9 @@ def read(db, name):
 @router.get("")
 def voices():
     with Session() as db:
-        rows = db.scalars(select(Setting.value).where(Setting.id.startswith("creator:")))
+        rows = db.scalars(
+            select(Setting.value).where(Setting.id.startswith(preference_key("creator:")))
+        )
         return sorted((profile(value) for value in rows), key=lambda p: p["name"].casefold())
 
 

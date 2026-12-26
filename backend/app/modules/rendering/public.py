@@ -40,13 +40,17 @@ def picture_filter(edit, width, height):
             f"[right]crop={width}:{half}:iw-ow:(ih-oh)/2[bottom];"
             f"[top][bottom]vstack,pad={width}:{height}:0:0"
         )
-    elif edit["layout"] == "stage":
+    elif edit["layout"] in ("stage", "detail"):
+        # The detail layout reserves the central band for captions, away from HUDs.
+        detail = edit["layout"] == "detail"
         lower = round(height / 6) * 2
-        upper = height - lower
+        upper = round(height * 0.21) * 2 if detail else height - lower
+        zoom = width * 2 if detail else width
+        spacer = f",pad={width}:{height - lower}:0:0:color=0x10121c" if detail else ""
         x = crop_center(edit)
         vf = (
-            f"split=2[person][wide];[person]scale={width}:{upper}:force_original_aspect_ratio=increase:force_divisible_by=2,"
-            f"crop={width}:{upper}:clip(iw*{x}-ow/2\\,0\\,iw-ow):(ih-oh)/2,setsar=1[main];"
+            f"split=2[person][wide];[person]scale={zoom}:{upper}:force_original_aspect_ratio=increase:force_divisible_by=2,"
+            f"crop={width}:{upper}:clip(iw*{x}-ow/2\\,0\\,iw-ow):(ih-oh)/2,setsar=1{spacer}[main];"
             f"[wide]scale={width}:{lower}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
             f"pad={width}:{lower}:(ow-iw)/2:(oh-ih)/2,setsar=1[full];[main][full]vstack"
         )

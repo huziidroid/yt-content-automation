@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./workspace";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
@@ -27,6 +27,7 @@ test("Source error, project menu and keyboard recovery", async ({ page }) => {
 
 test("Live YouTube pilot through ten local clips and verified download", async ({
   page,
+  request,
 }, testInfo) => {
   test.skip(
     !process.env.STUDIO_PILOT,
@@ -42,7 +43,7 @@ test("Live YouTube pilot through ten local clips and verified download", async (
   await select(page, "Spoken language", "English");
   await page.getByRole("button", { name: "Done" }).click();
   const start = Date.now();
-  const prior = await (await page.request.get("/api/v1/jobs")).json();
+  const prior = await (await request.get("/api/v1/jobs")).json();
   await page.getByLabel("Source link").fill("https://youtu.be/1EQ7PzTgEMY");
   await page.getByRole("button", { name: /Get (streaming )?clips/ }).click();
   await page
@@ -54,7 +55,7 @@ test("Live YouTube pilot through ten local clips and verified download", async (
   ).toBeVisible({ timeout: 20000 });
   const path = page.url().split("/projects/")[1];
   const project = async () =>
-    (await page.request.get("/api/v1/projects/" + path)).json();
+    (await request.get("/api/v1/projects/" + path)).json();
   const before = await project();
   expect(before.origin.info.duration).toBeGreaterThan(590);
   await expect(page.getByLabel("Select recording")).toHaveCount(0);

@@ -518,7 +518,7 @@ function Post({ draft }: { draft: Draft }) {
               }
             />
             <Button asChild size="sm" variant="outline">
-              <a download href={media(info.thumbnail) + "?download=true"}>
+              <a download href={media(info.thumbnail) + "&download=true"}>
                 <Download /> Save thumbnail
               </a>
             </Button>

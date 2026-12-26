@@ -7,7 +7,7 @@ from app.modules.captions.public import confidence_of
 from app.modules.captions.public import unreliable as unreliable_cues
 from app.modules.reframing.public import framing
 
-from . import narrative, program
+from . import narrative, program, strategy
 from .hooks import compare
 from .quality import assess, guest_column, publishable
 from .story import arc, boundary, openings, sentence_end, visual
@@ -68,6 +68,13 @@ def shortlist(results, limit):
 
 
 def rank(frames, cues, duration, params, describe=None):
+    if not params.get("personalize"):
+        params = params | {"preferences": {}, "known": set()}
+    from .brief import fit, guidance, interests
+    from .brief import focus as brief_focus
+
+    brief = params.get("brief", {})
+    profile = interests(brief)
     length = params["length"]
     kind = params["genre"]
     windows = []
@@ -76,6 +83,19 @@ def rank(frames, cues, duration, params, describe=None):
         cues = []
     if kind == "Auto":
         kind = program.classify(params.get("sourceTitle", ""), cues, frames)
+        if (
+            brief.get("category") == "Technology"
+            and kind in ("Interview", "Visual", "Commentary")
+            and sum(bool(strategy.TECH.search(c["text"])) for c in cues) >= 3
+        ):
+            kind = "Demonstration"
+        if brief.get("category") == "Gaming" and (
+            kind in ("Visual", "Commentary", "Challenge")
+            or kind == "Interview"
+            and sum(bool(strategy.PLAY.search(c["text"])) for c in cues) >= 4
+        ):
+            kind = "Gaming"
+    profile_kind = strategy.strategy(kind, brief)
     chapters, chapter_index = program.topics(cues)
     studio = params.get("quality") == "studio"
     story_mode = params.get("storyMode", False)
@@ -242,7 +262,8 @@ def rank(frames, cues, duration, params, describe=None):
         # An action window must not bypass the dialogue editor mid-sentence.
         speech_edges = (
             [c["start"] for c in cues]
-            if params.get("quality") == "studio" and kind in ("Gaming", "Challenge")
+            if params.get("quality") == "studio"
+            and (profile_kind or kind in ("Gaming", "Challenge"))
             else []
         )
 
@@ -351,7 +372,7 @@ def rank(frames, cues, duration, params, describe=None):
         # Search the visible subjects without treating label lists as spoken dialogue.
         subjects = (
             list(dict.fromkeys(label for f in portion for label in f.get("labels", [])))
-            if topic
+            if topic or brief
             else []
         )
         impact = False
@@ -365,10 +386,7 @@ def rank(frames, cues, duration, params, describe=None):
                 if flashes:
                     peak = max(flashes, key=lambda t: portion[t]["red"])
                     impact = True
-                    # Give sudden changes a chance against continuous high motion.
-                    score = max(score, 82) + min(11, portion[peak]["red"] * 75)
-                    if flashes[-1] - flashes[0] >= 2:
-                        score += 8
+                    # Verify the aftermath without rewarding color changes alone.
                     reason = "A brief color change interrupts the action. Check the result."
                     title = (
                         f"Gaming highlight · {int(start + peak) // 60}:{int(start + peak) % 60:02d}"
@@ -408,6 +426,21 @@ def rank(frames, cues, duration, params, describe=None):
             score *= 0.76
             if kind == "Gaming":
                 layout, x, focus, note = "fit", 50, [], "Full gameplay retained"
+        relevance = fit(profile, passage, subjects)
+        if relevance:
+            score += relevance
+            reason += " Matches this niche’s topics or goal."
+        if (
+            brief.get("category") in {"Technology", "Gaming", "Education"}
+            and params.get("framing", "auto") == "auto"
+            and kind in {"Demonstration", "Gaming"}
+        ):
+            layout, x, focus, note = (
+                "fit",
+                50,
+                [],
+                "Keep the full demonstration or gameplay in view",
+            )
         # Preserve differences between strong stories before applying the score ceiling.
         if studio and passage and score > 75:
             score = 75 + (score - 75) * 0.6
@@ -436,6 +469,7 @@ def rank(frames, cues, duration, params, describe=None):
             )
         )
         assess(results[-1], portion, params)
+        strategy.weigh(results[-1], profile_kind)
         # Leave headroom for local review and compare unclipped scores within the shortlist.
         if passage and kind in (
             "Gaming",
@@ -458,14 +492,19 @@ def rank(frames, cues, duration, params, describe=None):
             raise ValueError(
                 "No visual labels or speech found. Clear the moment search and try again."
             )
-        rerank(ranked, topic)
+        if brief and not topic:
+            rerank(ranked, topic, brief_focus(brief))
+        else:
+            rerank(ranked, topic)
         if topic and not describe:
             results = ranked
+    from .preferences import adjust
+
     for c in results:
-        delta = params.get("feedback", {}).get((c["story"] or {}).get("hook"), 0)
+        delta = adjust(c, params.get("creatorRules", [])) if params.get("personalize") else 0
         if delta:
             c["score"] = min(100, max(0, c["score"] + delta))
-            c["reason"] += f" Audience history {delta:+d} for this opening."
+            c["reason"] += f" Your editorial preferences {delta:+d}."
     if params.get("quality") == "studio":
         resolved = [c for c in results if publishable(c) and not c["checks"]]
         if cues and any(c["passage"] for c in results) and not any(c["passage"] for c in resolved):
@@ -473,12 +512,25 @@ def rank(frames, cues, duration, params, describe=None):
         if resolved:
             results = resolved
     limit = params.get("limit", 3) + params.get("reserve", 0)
-    deep = params.get("editorial") and cues and kind not in ("Sport", "Demonstration")
+    deep = params.get("editorial") and cues and kind != "Sport"
     # Bound MLX inference on long podcasts. Keep alternatives for the final review.
     budget = max(7, limit + 3) if deep else limit + 3 if describe and topic else limit
     if describe and params.get("quality") == "studio":
         budget = max(budget, limit + (6 if kind == "Gaming" else 2))
+    if profile_kind and deep:
+        budget = max(budget, 9)
     top = shortlist(results, budget)
+    if profile_kind == "Gaming":
+        # Rules may appear much earlier than the decisive play. Keep them separate from clip speech.
+        rules = [
+            m.group().split()[0] + " per " + m.group().split()[-1].lower()
+            for m in strategy.RULE.finditer(" ".join(c["text"] for c in cues))
+        ]
+        if len(rules) >= 2 and len(set(rules)) == 1:
+            rule = rules[0]
+            for c in top:
+                if strategy.PLAY.search(c["passage"]):
+                    c["gameRule"] = rule
     if describe and top:
         describe(top)
         for c in top:
@@ -548,11 +600,16 @@ def rank(frames, cues, duration, params, describe=None):
         from .editorial import review
 
         spoken = [c for c in top if c["passage"]]
-        review(spoken, cues, params.get("prompt", "").strip())
+        review(spoken, cues, topic or guidance(brief))
         if params.get("quality") == "studio" and any(
             c.get("review", "").endswith("standalone") for c in top
         ):
             top = [c for c in top if not c.get("review", "").endswith("check context")]
+        if profile_kind:
+            for c in top:
+                strategy.verify(c, profile_kind)
+            # On equal evidence prefer the more concise cut, preserving the original sequence.
+            top.sort(key=lambda c: c["end"] - c["start"])
         top = shortlist(top, limit)
     for order, candidate in enumerate(top, 1):
         if not publishable(candidate):
@@ -560,6 +617,8 @@ def rank(frames, cues, duration, params, describe=None):
             candidate["review"] = "Review ending · check context"
         elif candidate.get("checks"):
             candidate["score"] = min(79, candidate["score"])
+        if profile_kind:
+            candidate["strategy"] = profile_kind
         candidate["editorialOrder"] = order
         candidate.pop("impact")
         candidate.pop("passage")

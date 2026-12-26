@@ -4,6 +4,7 @@ import os
 import secrets
 import ssl
 import time
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -13,8 +14,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 from dotenv import dotenv_values, set_key
 from keyring.backends.macOS import Keyring
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-from app.core.db import ROOT, Session
+from app.core.db import INBOX, ROOT, Session, niche_id
+from app.modules.jobs.public import TERMINAL, Job
+from app.modules.niches.public import Account
 from app.modules.settings.public import Setting
 
 SERVICE = "ReelStudio-Publishing"
@@ -65,6 +70,12 @@ def save_meta_secret(value):
 
 def profiles(db, platform, *, lock=False):
     """The first account is the default for new posts. Preserve existing connections."""
+    if niche_id() != INBOX:
+        query = select(Account).filter_by(niche_id=niche_id(), platform=platform)
+        if lock:
+            query = query.with_for_update()
+        item = db.scalar(query)
+        return [item.details] if item else []
     row = db.get(Setting, "publish:" + platform, with_for_update=lock)
     if not row:
         return []
@@ -78,6 +89,32 @@ def profiles(db, platform, *, lock=False):
 
 
 def save_profiles(db, platform, items):
+    if niche_id() != INBOX:
+        owner = niche_id()
+        if len(items) > 1:
+            raise Issue("Disconnect the current account before adding a different one.")
+        row = db.scalar(
+            select(Account).filter_by(niche_id=owner, platform=platform).with_for_update()
+        )
+        if items:
+            if row and row.external_id != items[0]["id"]:
+                raise Issue("The selected account changed. Refresh Connectors.")
+            if not row:
+                from app.modules.analytics.public import claim
+
+                claim(db, platform, items[0]["id"])
+                row = Account(niche_id=owner, platform=platform, external_id=items[0]["id"])
+                db.add(row)
+            row.details = items[0]
+        elif row:
+            db.delete(row)
+        try:
+            db.flush()
+        except IntegrityError:
+            raise Issue(
+                "This account or platform is already assigned. Check the unassigned inbox or its current niche."
+            ) from None
+        return
     db.merge(Setting(id="publish:" + platform, value={"accounts": items}))
 
 
@@ -129,6 +166,7 @@ def youtube(env):
     return {"id": channel["id"], "name": channel["snippet"]["title"]}, auth.refresh_token
 
 
+_login_owner = INBOX
 _login_lock = Lock()
 _connecting = Event()
 _waiting: tuple[str, Event] | None = None
@@ -136,15 +174,17 @@ _waiting: tuple[str, Event] | None = None
 
 def cancel_login(attempt):
     with _login_lock:
-        if not _waiting or _waiting[0] != attempt:
+        if niche_id() != _login_owner or not _waiting or _waiting[0] != attempt:
             return False
         _waiting[1].set()
         return True
 
 
-def start_instagram(origin):
+def start_instagram(origin, analytics_callback=None):
     """Bind the one-shot listener before sending the current browser to Meta."""
-    global _waiting
+    global _waiting, _login_owner
+    if _connecting.is_set() or (_pending and niche_id() != _login_owner):
+        raise Issue("Finish the current Instagram sign-in first or wait five minutes.")
     env = config()
     if not configured("instagram"):
         raise Issue("Configure Instagram in Connectors first.")
@@ -208,12 +248,15 @@ def start_instagram(origin):
         )
         server.timeout = 0.5
         clear_choices()
+        _login_owner = niche_id()
         _connecting.set()
         pending = Event()
         with _login_lock:
             _waiting = (secrets.token_urlsafe(12), pending)
         Thread(
-            target=_finish_instagram, args=(server, pending, result, env, redirect), daemon=True
+            target=copy_context().run,
+            args=(_finish_instagram, server, pending, result, env, redirect, analytics_callback),
+            daemon=True,
         ).start()
     except Exception:
         server.server_close()
@@ -223,11 +266,15 @@ def start_instagram(origin):
     return {"url": "https://www.facebook.com/dialog/oauth?" + urlencode(params)}
 
 
-def _finish_instagram(server, pending, result, env, redirect):
+def _finish_instagram(server, pending, result, env, redirect, analytics_callback=None):
     global _last_issue, _cancelled
+    delivered = False
     try:
         grant = instagram_code(server, pending, result, env, redirect)
-        if grant:
+        if analytics_callback:
+            delivered = True
+            analytics_callback(grant)
+        elif grant:
             connect("instagram", grant=grant)
         else:
             _cancelled = True
@@ -239,6 +286,8 @@ def _finish_instagram(server, pending, result, env, redirect):
         _last_issue = "Couldn’t save Instagram access. Check macOS Keychain and try again."
     finally:
         _connecting.clear()
+        if analytics_callback and not delivered:
+            analytics_callback(None)
 
 
 def instagram_code(server, pending, result, env, redirect):
@@ -290,6 +339,8 @@ _cancelled = False
 
 
 def instagram_status():
+    if niche_id() != _login_owner:
+        return dict(choices=[], waiting=None, connecting=False, issue="", cancelled=False)
     waiting = _waiting
     profiles = _pending.copy()
     return {
@@ -358,7 +409,7 @@ def assigned_profiles(env, grant):
 def instagram(env, choice=None, grant=None):
     global _pending
     if choice is not None:
-        selected = _pending.get(choice)
+        selected = _pending.get(choice) if niche_id() == _login_owner else None
         if not selected:
             raise Issue("This selection expired or changed. Connect Instagram again.")
     else:
@@ -412,6 +463,8 @@ def connect(platform, choice=None, *, grant=None):
     if not configured(platform):
         raise Issue("Add the missing application settings to .env first.")
     if platform == "instagram":
+        if niche_id() != _login_owner:
+            raise Issue("Start Instagram sign-in in this niche first.")
         try:
             result = instagram(config(), choice, grant)
         except Issue as exc:
@@ -434,6 +487,23 @@ def connect(platform, choice=None, *, grant=None):
         else:
             items = [*items, dict(selected, slots=None)]
         save_profiles(db, platform, items)
+        if current:
+            from app.core.db import uid
+            from app.modules.analytics.public import Grant, clear_reports
+
+            binding = db.scalar(
+                select(Account.id).filter_by(platform=platform, external_id=selected["id"])
+            )
+            active = db.scalar(select(Grant).filter_by(account=binding).with_for_update())
+            if active:
+                from app.modules.analytics.access import retire
+
+                retire(db, active.credential)
+                active.credential = None
+                active.enabled = False
+                active.generation = uid()
+                active.status = "reconnect"
+                clear_reports(db, binding)
         db.flush()
         Keyring().set_password(SERVICE, key, token)
     if platform == "instagram":
@@ -453,6 +523,25 @@ def manage(platform, identifier, action):
             return {"default": identifier}
         if action != "disconnect":
             raise Issue("Choose an account action.")
+        if niche_id() != INBOX and db.scalar(
+            select(Job.id)
+            .where(
+                Job.kind == "publish",
+                Job.params["platform"].astext == platform,
+                Job.params["account"].astext == identifier,
+                Job.state.not_in(TERMINAL),
+            )
+            .limit(1)
+        ):
+            raise Issue("Finish or cancel uploads for this account before disconnecting.")
+        if niche_id() != INBOX:
+            from app.modules.analytics.access import retire
+            from app.modules.analytics.public import Grant
+
+            binding = db.scalar(
+                select(Account.id).filter_by(platform=platform, external_id=identifier)
+            )
+            retire(db, db.scalar(select(Grant.credential).filter_by(account=binding)))
         save_profiles(db, platform, others)
         db.flush()
         key = platform + ":" + identifier
@@ -468,6 +557,10 @@ def token(platform, account):
         raise Issue("Reconnect this account in Connectors.")
     if platform == "instagram":
         return grant
+    return google_token(grant)
+
+
+def google_token(grant):
     env = config()
     response = httpx.post(
         "https://oauth2.googleapis.com/token",
@@ -480,5 +573,7 @@ def token(platform, account):
         timeout=15,
     )
     if not response.is_success:
+        if response.json().get("error") != "invalid_grant":
+            response.raise_for_status()
         raise Issue("Reconnect YouTube in Connectors. The upload grant has expired.")
     return response.json()["access_token"]

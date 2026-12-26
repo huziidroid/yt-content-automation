@@ -37,6 +37,36 @@ Video:
 """
 
 
+def tech_headline(title, speech):
+    if len(title.split()) < 4 or re.match(r"(?i)^(and|but|now|also|sure|so)\b", title):
+        return False
+    claims = re.findall(
+        r"\b(?:rule[s]?|outlast\w*|outperform\w*|flawlessly|guarantee\w*|unbreakable|impossible|faster|safer|cheaper|always|never)\b",
+        title.lower(),
+    )
+    if any(word not in speech.lower().split() for word in claims):
+        return False
+    if re.match(
+        r"(?i)^why (?!do |did |does |is |are |can |will |has |have |would |should |was |were )",
+        title,
+    ) and title.endswith("?"):
+        return False
+    if ":" in title or re.search(
+        r"\b(?:step.by.step|guide|tutorial|setup|fix|how to)\b", title, re.I
+    ):
+        if not re.search(
+            r"\b(?:step one|next step|first step|click|open the|select the)\b", speech, re.I
+        ):
+            return False
+    if (
+        re.search(r"\b(?:my|mine|i use)\b", speech, re.I)
+        and not title.endswith("?")
+        and not re.search(r"\b(?:my|one|can|may|might|some)\b", title, re.I)
+    ):
+        return False
+    return True
+
+
 def voice_prompt(style):
     if not style:
         return ""
@@ -92,6 +122,7 @@ class Writer:
 
     def __init__(self, style=None):
         self.style = style or {}
+        self.guidance = ""
         self.model = None
         self.previous = []
 
@@ -153,7 +184,15 @@ class Writer:
             "Challenge",
         }
         style = self.style
-        instruction = language + voice_prompt(style)
+        instruction = language + voice_prompt(style) + self.guidance
+        if draft.get("strategy") == "Gaming":
+            instruction += " This is gameplay. Describe the specific play and reaction. Never invent scores, sports, outcomes or physical currency. Ignore donation messages and noisy isolated words. "
+            if rule := draft.get("gameRule"):
+                instruction += (
+                    f"The source sets a {rule} challenge. Cash is a bounty, not a collectible. "
+                )
+        elif draft.get("strategy") == "Technology":
+            instruction += " Preserve product names and qualifications. Explain the practical trade-off, not a generic opinion. "
         prompt = RECAP if action else TASK
         if hindi and draft.get("captionLanguage") != "roman":
             prompt = "Summarize the turning point in one short sentence of natural spoken Hindi. Keep the facts, use third person, ignore garbled words and incomplete lines, no quotes. End with ।\n\n"
@@ -167,6 +206,9 @@ class Writer:
         candidates.extend(headlines.alternatives(self.generate(instruction + SHORTLIST + evidence)))
         if hindi:
             candidates = [(t, c) for t, c in candidates if re.search(r"[\u0900-\u097f]", t)]
+        if draft.get("strategy") == "Technology":
+            # Prefer a concrete question over turning one owner's experience into a universal claim.
+            candidates = [(t, c) for t, c in candidates if tech_headline(t, evidence)]
         ranked = headlines.rank(
             candidates, evidence, {p.casefold() for p in self.previous}, style, not speech
         )
@@ -183,6 +225,18 @@ class Writer:
             )
             ranked = headlines.rank(
                 candidates, evidence, {p.casefold() for p in self.previous}, style, not speech
+            )
+        if draft.get("strategy") == "Technology":
+            ranked = [r for r in ranked if tech_headline(r["title"], evidence)]
+        if not ranked and draft.get("strategy") == "Technology":
+            raw = self.generate(
+                instruction
+                + "Suggest three concise questions this clip answers. Ask about a specific change or design trade-off. Use the product name from the clip. Avoid advice or tutorials. One question per line, no numbering.\n"
+                + evidence
+            )
+            titles = [(t, c) for t, c in headlines.alternatives(raw) if tech_headline(t, evidence)]
+            ranked = headlines.rank(
+                titles, evidence, {p.casefold() for p in self.previous}, style, False
             )
         if not ranked:
             return None
@@ -376,7 +430,7 @@ def make_post(src, draft, words, writer, write):
     key = hashlib.sha256(
         json.dumps(
             [
-                "post-v10" if words else "post-visual-v12",
+                "post-v12" if words else "post-visual-v13",
                 writer.style,
                 EDITOR.revision,
                 preview.stat().st_mtime_ns,
@@ -384,6 +438,7 @@ def make_post(src, draft, words, writer, write):
                 words,
                 write,
                 writer.previous,
+                writer.guidance,
             ],
             sort_keys=True,
         ).encode()
@@ -400,8 +455,16 @@ def make_post(src, draft, words, writer, write):
                 return post
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             pass
-    post = None
-    if write:
+    from .strategy import game_post
+
+    speech = " ".join(w for _, w in words)
+    post = (
+        game_post(speech, draft.get("gameRule"))
+        if write and draft.get("strategy") == "Gaming"
+        else None
+    )
+    anchored = bool(post)
+    if write and not post:
         try:
             post = writer.write(draft, words)
         except (
@@ -420,6 +483,83 @@ def make_post(src, draft, words, writer, write):
             post["postNotice"] = (
                 "Using source text. Enable local editorial review or scene analysis for generated copy."
             )
+    if draft.get("strategy") and words and not anchored:
+        evidence = " ".join(w for _, w in words)
+
+        # Validate even secondary suggestions, which can become the public copy.
+        def supported(text):
+            new = headlines.terms(text) - headlines.terms(evidence)
+            if draft.get("gameRule") and re.search(r"\b(?:bill|cash|dollar)s?\b", text, re.I):
+                return False
+            return headlines.grounded(text, evidence) and not new.intersection(
+                {
+                    "possession",
+                    "basketball",
+                    "quarterback",
+                    "touchdown",
+                    "inning",
+                    "goalkeeper",
+                    "football",
+                    "soccer",
+                    "championship",
+                    "tournament",
+                    "record",
+                }
+            )
+
+        if post.get("headlines"):
+            post["headlines"] = [h for h in post["headlines"] if supported(h["title"])]
+        if not supported(post["title"]):
+            if post.get("headlines"):
+                post["title"] = post["headlines"][0]["title"]
+                post.pop("coverText", None)
+            else:
+                post = fallback(draft, words)
+        if post.get("coverText") and not supported(post["coverText"]):
+            post.pop("coverText")
+        if not supported(post.get("socialCaption", "")):
+            post["socialCaption"] = fallback(draft, words)["socialCaption"]
+            post["postNotice"] = (
+                "Verify the source quote before posting. The model added an unsupported detail."
+            )
+        if not supported(post["title"]) or not supported(post["socialCaption"]):
+            post = dict(
+                title=draft["strategy"] + " clip",
+                socialCaption="",
+                postNotice="Write a title and caption. The suggested copy could not be verified.",
+            )
+        captions = post.get("captionsByPlatform", {})
+        if (
+            not all(supported(text) for text in captions.values())
+            or captions.get("youtube") != post["socialCaption"]
+        ):
+            post.pop("captionsByPlatform", None)
+    if draft.get("strategy") == "Technology" and words and write:
+        from .strategy import EXPLANATION, TECH, demo_topic
+
+        topic = demo_topic(speech)
+        if topic and topic[1].casefold() not in {t.casefold() for t in writer.previous}:
+            label, title = topic
+            post.update(title=title, coverText=label, headlines=[dict(title=title, score=1)])
+
+        quotes = [
+            s
+            for s in re.split(r"(?<=[.!?])\s+", speech)
+            if 24 <= len(s) <= 205
+            and s.endswith(".")
+            and TECH.search(s)
+            and not s.lower().startswith(("in this video", "and of course"))
+        ]
+        if quotes:
+            quote = max(
+                quotes,
+                key=lambda s: (
+                    len(headlines.terms(s) & headlines.terms(post["title"])),
+                    bool(EXPLANATION.search(s)),
+                ),
+            )
+            post["socialCaption"] = f"“{quote}”"
+            post.pop("captionsByPlatform", None)
     if post.get("socialCaption") and not post.get("captionsByPlatform"):
         text = post["socialCaption"]
         post["captionsByPlatform"] = {
@@ -464,7 +604,10 @@ def enrich(src, drafts, cues, progress, options):
         except (RuntimeError, ValueError, OSError, ImportError, TypeError, cv2.error):
             log.warning("Could not describe silent footage", exc_info=True)
     observations = {d["preview"]: d.get("observation", "") for d in scenes}
+    from .brief import guidance
+
     writer = Writer(options.get("creatorStyle"))
+    writer.guidance = guidance(options.get("brief", {}))
     for i, (draft, words) in enumerate(zip(drafts, groups)):
         context = draft | {
             "observation": observations.get(draft["preview"], draft.get("observation", ""))

@@ -24,7 +24,7 @@ import {
   notify,
 } from "@studio/core";
 import { Button, Title, Empty, Loading, Pending } from "@studio/ui";
-import { clock } from "@studio/utils";
+import { clock, activeNiche } from "@studio/utils";
 import type { Video } from "@studio/types";
 
 export function Explore({ saved = false }: { saved?: boolean }) {
@@ -33,10 +33,24 @@ export function Explore({ saved = false }: { saved?: boolean }) {
   const [source, setSource] = useState("");
   const [query, setQuery] = useState(""),
     [q, search] = useState(""),
-    [topic, setTopic] = useState(""),
+    [topic, setTopic] = useState(() => {
+      const category = status?.niche.profile.category || "";
+      return (
+        (
+          {
+            Technology: "Science",
+            Sports: "Sport",
+            Comedy: "Comedy",
+            Education: "Education",
+            Entertainment: "Entertainment",
+            Gaming: status?.youtube ? "Gaming" : "",
+          } as Record<string, string>
+        )[category] || ""
+      );
+    }),
     [region, setRegion] = useState(
       () =>
-        localStorage.getItem("studio.explore.region") ||
+        localStorage.getItem("studio.explore.region." + activeNiche) ||
         (
           {
             "Asia/Karachi": "PK",
@@ -276,7 +290,10 @@ export function Explore({ saved = false }: { saved?: boolean }) {
                     value={region}
                     items={["US", "PK", "IN", "GB", "AE", "CA", "AU"]}
                     onChange={(v) => {
-                      localStorage.setItem("studio.explore.region", v);
+                      localStorage.setItem(
+                        "studio.explore.region." + activeNiche,
+                        v,
+                      );
                       setRegion(v);
                     }}
                   />

@@ -26,7 +26,7 @@ class Style(BaseModel):
     theme: CaptionTheme = "classic"
     ratio: Literal["9:16", "4:5", "1:1"] = "9:16"
     layout: Literal[
-        "fit", "fill", "stack", "blur", "stage", "reaction", "slides", "night", "action"
+        "fit", "fill", "stack", "blur", "stage", "reaction", "slides", "night", "action", "detail"
     ] = "fit"
     x: int = Field(50, ge=0, le=100)
     captions: Literal["off", "burn", "srt", "word"] = "off"

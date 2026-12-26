@@ -104,7 +104,22 @@ def synthesize(key, path):
         file.writeframes(np.int16(samples * 12500 / max(0.001, np.max(np.abs(samples)))).tobytes())
 
 
+def check_access(key):
+    if key in TRACKS or not key:
+        return
+    from sqlalchemy import select
+
+    from app.core.db import INBOX, Session, niche_id
+    from app.modules.niches.public import SoundAccess
+
+    if niche_id() != INBOX:
+        with Session() as db:
+            if not db.scalar(select(SoundAccess.id).filter_by(niche_id=niche_id(), digest=key)):
+                raise ValueError("Import this audio into the current niche first.")
+
+
 def track(key):
+    check_access(key)
     if key not in TRACKS and not re.fullmatch("[a-f0-9]{64}", key):
         raise ValueError("Select a local audio track.")
     ROOT.mkdir(exist_ok=True)
@@ -162,6 +177,18 @@ def store_audio(source):
         with path.open("rb") as stream:
             key = hashlib.file_digest(stream, "sha256").hexdigest()
         os.replace(path, ROOT / (key + ".wav"))
+        from sqlalchemy.dialects.postgresql import insert
+
+        from app.core.db import INBOX, Session, niche_id
+        from app.modules.niches.public import SoundAccess
+
+        if niche_id() != INBOX:
+            with Session.begin() as db:
+                db.execute(
+                    insert(SoundAccess)
+                    .values(niche_id=niche_id(), digest=key)
+                    .on_conflict_do_nothing()
+                )
         return key
 
 

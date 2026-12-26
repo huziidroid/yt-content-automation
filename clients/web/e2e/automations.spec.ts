@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace";
 
-test("One settings entry, five deep links and old routes", async ({
+test("One settings entry, six deep links and old routes", async ({
   page,
 }, info) => {
   await page.goto("/settings");
@@ -12,7 +12,7 @@ test("One settings entry, five deep links and old routes", async ({
   );
   await expect(
     page.getByRole("tablist", { name: "Settings sections" }).getByRole("tab"),
-  ).toHaveCount(5);
+  ).toHaveCount(6);
   await expect(page.getByText("Publishing accounts")).toBeVisible();
   await page.screenshot({ path: info.outputPath("connections.png") });
   await page.getByRole("tab", { name: "Automations" }).click();
@@ -52,17 +52,11 @@ test("Review platform metadata and schedule both destinations without publishing
         json: {
           youtube: {
             configured: true,
-            accounts: [
-              { id: "YT", name: "Studio channel" },
-              { id: "YT2", name: "Second channel" },
-            ],
+            accounts: [{ id: "YT", name: "Studio channel" }],
           },
           instagram: {
             configured: true,
-            accounts: [
-              { id: "IG", name: "@studio" },
-              { id: "IG2", name: "@second" },
-            ],
+            accounts: [{ id: "IG", name: "@studio" }],
           },
         },
       });
@@ -84,15 +78,7 @@ test("Review platform metadata and schedule both destinations without publishing
     .getByRole("button", { name: "Upload", exact: true })
     .click();
   await dialog.getByText(/Instagram · @studio/).click();
-  await dialog
-    .getByText("YouTube · Second channel", { exact: true })
-    .first()
-    .click();
-  await dialog
-    .getByText("Instagram · @second", { exact: true })
-    .first()
-    .click();
-  await expect(dialog.getByText("Destinations · 4 selected")).toBeVisible();
+  await expect(dialog.getByText("Destinations · 2 selected")).toBeVisible();
   await dialog.getByRole("combobox", { name: "Audience" }).click();
   await page.getByRole("option", { name: "Not made for kids" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill("A test title");
@@ -101,6 +87,19 @@ test("Review platform metadata and schedule both destinations without publishing
     .fill("The Reel caption");
   await dialog.getByRole("radio", { name: "Schedule", exact: true }).click();
   await dialog.locator("input[type=datetime-local]").fill("2032-04-15T16:10");
+  const review = dialog.getByRole("switch", { name: /I reviewed the clip/ });
+  if (await review.count()) {
+    const submit = dialog.getByRole("button", {
+      name: /Schedule · Public Reel/,
+    });
+    await expect(submit).toBeDisabled();
+    await review.click();
+    await expect(submit).toBeEnabled();
+    await dialog.getByLabel("Title", { exact: true }).fill("A changed title");
+    await expect(submit).toBeDisabled();
+    await dialog.getByLabel("Title", { exact: true }).fill("A test title");
+    if (!(await review.isChecked())) await review.click();
+  }
   await page.screenshot({ path: info.outputPath("composer.png") });
   expect(requests.length).toBe(0);
   await dialog.getByRole("button", { name: /Schedule · Public Reel/ }).click();
@@ -115,8 +114,8 @@ test("Review platform metadata and schedule both destinations without publishing
   });
   expect(
     requests[0].targets.map((t: { account: string }) => t.account),
-  ).toEqual(["YT", "YT2", "IG", "IG2"]);
-  expect(requests[0].targets[2]).toMatchObject({
+  ).toEqual(["YT", "IG"]);
+  expect(requests[0].targets[1]).toMatchObject({
     account: "IG",
     privacy: "public",
     caption: "The Reel caption",
@@ -177,13 +176,10 @@ test("Never switch an offline YouTube post to a public Reel", async ({
   expect(posts).toEqual([]);
 });
 
-test("Accounts have separate defaults, schedules and disconnect actions", async ({
+test("One account per platform with scheduling and disconnect controls", async ({
   page,
 }, info) => {
-  const profiles = [
-    { id: "A", name: "@first" },
-    { id: "B", name: "@second" },
-  ];
+  const profiles = [{ id: "A", name: "@first" }];
   const calls: string[] = [];
   await page.route("**/api/v1/automations/**", async (route) => {
     const req = route.request();
@@ -199,30 +195,25 @@ test("Accounts have separate defaults, schedules and disconnect actions", async 
       });
     const action = req.url().split("/").pop()!;
     calls.push(action);
-    if (action === "default") {
-      expect(req.postDataJSON().account).toBe("B");
-      profiles.reverse();
-    } else if (action === "disconnect") {
+    if (action === "disconnect") {
       expect(req.postDataJSON().account).toBe("A");
       profiles.pop();
-    } else expect(action).toBe("instagram?account=B");
+    } else expect(action).toBe("instagram?account=A");
     return route.fulfill({ json: {} });
   });
   await page.goto("/settings/connectors");
   await expect(
-    page.getByRole("button", { name: "Add YouTube channel" }),
+    page.getByRole("button", { name: "Reconnect YouTube" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Add Instagram account" }),
+    page.getByRole("button", { name: "Reconnect Instagram" }),
   ).toBeVisible();
   const manage = async (name: string) =>
     page.getByRole("button", { name: "Manage " + name }).click();
-  await manage("@second");
-  await page.getByRole("menuitem", { name: "Make default" }).click();
+  await manage("@first");
   await expect(
-    page.locator(".profile-entry").filter({ hasText: "@second" }),
-  ).toContainText("Default");
-  await manage("@second");
+    page.getByRole("menuitem", { name: "Make default" }),
+  ).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Posting schedule" }).click();
   await page.getByRole("button", { name: "Save schedule" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -240,8 +231,8 @@ test("Accounts have separate defaults, schedules and disconnect actions", async 
   await page.getByRole("menuitem", { name: "Disconnect" }).click();
   await page.getByRole("button", { name: "Disconnect account" }).click();
   await expect(page.getByText("@first", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("@second", { exact: true })).toBeVisible();
-  expect(calls).toEqual(["default", "instagram?account=B", "disconnect"]);
+
+  expect(calls).toEqual(["instagram?account=A", "disconnect"]);
 });
 
 test("Instagram offers direct sign-in and profile selection without a Page", async ({
@@ -351,7 +342,7 @@ test("Instagram opens in the initiating browser and returns to Connectors", asyn
     connected = true;
     return route.fulfill({
       status: 303,
-      headers: { location: "http://127.0.0.1:4310/settings/connectors" },
+      headers: { location: new URL("/settings/connectors", page.url()).href },
     });
   });
   await page.goto("/settings/connectors");

@@ -1,3 +1,4 @@
+import { AudienceTarget } from "./analytics";
 import { Button as Action } from "@studio/ui/shadcn/button";
 import { Disclosure } from "@studio/ui";
 import { Separator } from "@studio/ui/shadcn/separator";
@@ -112,7 +113,8 @@ export function Watch({
 export function useOptions() {
   const status = useStatus().data;
   return {
-    language: status?.settings.language || "auto",
+    language:
+      status?.settings.language || status?.niche.profile.language || "auto",
     ratio: status?.settings.ratio || "9:16",
     length: Number(status?.settings.length || 60),
     genre: "Auto",
@@ -120,6 +122,7 @@ export function useOptions() {
     master: false,
     storyMode: false,
     personalize: false,
+    destination: "",
     fresh: false,
     limit: Number(status?.settings.limit || 3),
     captions: true,
@@ -467,16 +470,27 @@ export function OptionsForm({
             />
           </label>
           <label className="switch">
-            Learn from Keep and Reject
+            Learn from Keep and Reject · use my preferences
             <Switch
               checked={value.personalize}
-              onCheckedChange={(personalize) => set({ personalize })}
+              onCheckedChange={(personalize) =>
+                set({
+                  personalize,
+                  destination: personalize ? value.destination : "",
+                })
+              }
             />
           </label>
+          {value.personalize && (
+            <AudienceTarget
+              value={value.destination || ""}
+              change={(destination) => set({ destination })}
+            />
+          )}
           <p className="hint">
-            Use decisions from three or more other recordings of the same type
-            to rank openings. Turn off to ignore history. Data stays on this
-            Mac.
+            Use your editorial choices and decisions from at least three other
+            recordings with this content setting and destination. Turn off to
+            skip both. Skipping kept moments is separate.
           </p>
         </Disclosure>
         {value.language !== "off" && (
@@ -494,20 +508,19 @@ export function OptionsForm({
             video only. Local uploads keep their audio.
           </p>
         )}
-        {value.language !== "off" &&
-          !["Sport", "Demonstration"].includes(value.genre) && (
-            <label className="switch">
-              Local editorial review{" "}
-              {status?.editorial
-                ? "· titles & social captions"
-                : "· see Settings → Connectors"}
-              <Switch
-                disabled={value.quality === "fast" || !status?.editorial}
-                checked={value.editorial}
-                onCheckedChange={(editorial) => set({ editorial })}
-              />
-            </label>
-          )}
+        {value.language !== "off" && value.genre !== "Sport" && (
+          <label className="switch">
+            Local editorial review{" "}
+            {status?.editorial
+              ? "· titles & social captions"
+              : "· see Settings → Connectors"}
+            <Switch
+              disabled={value.quality === "fast" || !status?.editorial}
+              checked={value.editorial}
+              onCheckedChange={(editorial) => set({ editorial })}
+            />
+          </label>
+        )}
         {["hi", "auto"].includes(value.language) && status?.hindi && (
           <label>
             Hindi & Hinglish names · separate with commas
@@ -610,6 +623,12 @@ export function ClipSettings({
         if (!busy) close();
       }}
     >
+      {status?.niche && (
+        <p className="hint">
+          Editing for <strong>{status.niche.name}</strong> ·{" "}
+          {status.niche.profile.objective} · Profile v{status.niche.version}
+        </p>
+      )}
       {source && (
         <p className="clip-input-name" title={source}>
           {source}

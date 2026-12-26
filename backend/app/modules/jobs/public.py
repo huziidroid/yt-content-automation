@@ -11,7 +11,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import mapped_column as col
 
-from app.core.db import Base, now, uid
+from app.core.db import Base, Scoped, niche_id, now, uid
 from app.modules.media.public import NO_PICTURE_STREAM
 
 LEGACY_DOWNLOAD_ERROR = "Choose one public, non-music recording."
@@ -19,7 +19,7 @@ TERMINAL = {"done", "failed", "cancelled"}
 _PRIVATE_FIELDS = {"params", "token", "key"}
 
 
-class Job(Base):
+class Job(Scoped, Base):
     __tablename__ = "jobs"
     project = col(ForeignKey("projects.id"), index=True, nullable=False)
     kind = col(String, nullable=False)
@@ -53,7 +53,9 @@ class Job(Base):
     def recent(cls, scope, limit, *fields):
         """Limit history without hiding older active jobs or loading large job inputs."""
         columns = [c for c in cls.__table__.columns if c.name not in _PRIVATE_FIELDS]
-        base = scope.where(cls.kind != "publish").with_only_columns(*columns, *fields)
+        base = scope.where(cls.niche_id == niche_id(), cls.kind != "publish").with_only_columns(
+            *columns, *fields
+        )
         active = base.where(cls.state.not_in(sorted(TERMINAL)))
         history = base.where(cls.state.in_(TERMINAL)).order_by(cls.created.desc()).limit(limit)
         rows = active.union_all(history).order_by(cls.created.desc())
@@ -65,14 +67,14 @@ Index("jobs_pending", Job.created, postgresql_where=Job.pending.is_(True))
 Index("jobs_recent", Job.created)
 
 
-class Event(Base):
+class Event(Scoped, Base):
     __tablename__ = "job_events"
     job = col(ForeignKey("jobs.id"), index=True, nullable=False)
     message = col(String, nullable=False)
     progress = col(Integer)
 
 
-class Artifact(Base):
+class Artifact(Scoped, Base):
     __tablename__ = "artifacts"
     __table_args__ = (UniqueConstraint("job", "step", name="artifacts_job_step_key"),)
     job = col(ForeignKey("jobs.id"), index=True, nullable=False)
@@ -81,6 +83,10 @@ class Artifact(Base):
 
 
 def submit(db, project, kind, params, key=None):
+    if kind == "clip" and params.get("brief") and "reviewHistory" not in params:
+        from app.modules.clipping.preferences import freeze
+
+        params = params | {"reviewHistory": freeze(db, params)}
     key = f"{project}/{kind}/{key or uid()}"
     statement = (
         insert(Job)
@@ -97,3 +103,12 @@ def update(db, job, state, stage, progress):
     if state in TERMINAL:
         job.pending = False
     db.add(Event(job=job.id, message=stage, progress=progress))
+
+
+def job_workspace(job_id, sessions):
+    """Resolve ownership from the durable job, never the current browser."""
+    from app.core.db import ADMIN, workspace
+
+    with workspace(ADMIN), sessions() as db:
+        owner = db.execute(select(Job.niche_id).where(Job.id == job_id)).scalar_one()
+    return workspace(owner)

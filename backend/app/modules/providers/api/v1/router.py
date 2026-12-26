@@ -22,6 +22,12 @@ Name = Literal["Google", "fal"]
 
 
 def reserved(db):
+    # The spending cap covers the entire Mac. Only the aggregate is shared.
+    from app.core.db import ADMIN, INBOX, niche_id, workspace
+
+    if niche_id() not in (INBOX, ADMIN):
+        with workspace(ADMIN), Session() as totals:
+            return reserved(totals)
     return (
         db.scalar(
             select(func.sum(func.coalesce(Operation.billed_cents, Operation.cents))).where(

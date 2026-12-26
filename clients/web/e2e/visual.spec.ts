@@ -1,12 +1,13 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace";
 
 test("Get clips reuses a silent source without any audio or file prompt", async ({
   page,
+  request,
 }) => {
   const id = process.env.STUDIO_SILENT_PROJECT;
   test.skip(!id, "Supply an existing silent local YouTube project");
   const project = async () =>
-    (await page.request.get("/api/v1/projects/" + id)).json();
+    (await request.get("/api/v1/projects/" + id)).json();
   const before = await project();
   expect(before.media.audio).toBeNull();
   expect(before.origin.info.music).toBe(true);

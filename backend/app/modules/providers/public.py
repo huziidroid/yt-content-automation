@@ -2,10 +2,10 @@ from sqlalchemy import ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column as col
 
-from app.core.db import Base
+from app.core.db import Base, Scoped
 
 
-class Operation(Base):
+class Operation(Scoped, Base):
     __tablename__ = "operations"
     project = col(ForeignKey("projects.id"), nullable=False, index=True)
     model = col(String, nullable=False)

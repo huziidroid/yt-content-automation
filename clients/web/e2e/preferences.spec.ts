@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace";
 
 test("Studio options keep speech processing separate from visual-only sources", async ({
   page,

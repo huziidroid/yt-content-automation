@@ -110,7 +110,8 @@ def save(item: Reference, saved: bool = True):
         )
         return db.scalar(
             stmt.on_conflict_do_update(
-                index_elements=["url"], set_=dict(info=updated, saved=saved, refreshed=now())
+                index_elements=["niche_id", "url"],
+                set_=dict(info=updated, saved=saved, refreshed=now()),
             ).returning(Source)
         ).view()
 

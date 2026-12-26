@@ -17,13 +17,27 @@ router = APIRouter(tags=["editing"])
 
 
 @router.patch("/drafts/{did}")
-def decide(did: str, decision: Literal["review", "keep", "reject"]):
+def decide(
+    did: str,
+    decision: Literal["review", "keep", "reject"],
+    reason: Literal[
+        "", "opening", "context", "ending", "captions", "framing", "pace", "repeat", "audience"
+    ] = "",
+):
     with Session.begin() as db:
-        d = db.get(Draft, did)
-        if not d:
+        pid = db.scalar(select(Draft.project).filter_by(id=did))
+        if not pid:
             raise HTTPException(404, "Unknown draft")
-        if db.get(Project, d.project, with_for_update=True).deleted_at:
+        if db.get(Project, pid, with_for_update=True).deleted_at:
             raise HTTPException(409, "Restore this project first.")
+        d = db.get(Draft, did, with_for_update=True)
+        from app.modules.analytics.public import capture
+
+        if reason and d.decision != decision:
+            raise HTTPException(409, "This clip decision changed. Refresh before adding a reason.")
+        if d.decision != decision or d.info.get("reviewReason", "") != reason:
+            capture(db, d, "reason" if d.decision == decision else decision, reason)
+        d.info = d.info | {"reviewReason": reason}
         d.decision = decision
         return d.view()
 
@@ -36,6 +50,13 @@ class Save(BaseModel):
 
 @router.post("/projects/{pid}/revisions")
 def save(pid: str, body: Save):
+    from app.modules.audio.public import check_access
+
+    try:
+        check_access(body.edit.voice)
+        check_access(body.edit.bed)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
     with Session.begin() as db:
         p = db.get(Project, pid, with_for_update=True)
         if not p or p.deleted_at:

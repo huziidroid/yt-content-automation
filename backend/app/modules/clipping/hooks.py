@@ -9,7 +9,7 @@ from .story import DEPENDENT, HOOK, STARTS_WEAK, arc
 def opening_quote(lines, moment):
     """A short complete sentence from the first 18 seconds, never across an edit."""
     # The upper pane contains faces and the seam carries the timed captions.
-    if moment.get("layout") in ("slides", "stack", "reaction", "stage"):
+    if moment.get("layout") in ("slides", "stack", "reaction", "stage", "detail"):
         return ""
     stop = min([moment["start"] + 18, moment["end"], *(c["start"] for c in moment.get("cuts", []))])
     kept = []

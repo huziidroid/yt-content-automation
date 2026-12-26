@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./workspace";
 
 function batch(first: number, nextCursor: string | null, duration = 60) {
   return {
@@ -20,6 +20,11 @@ async function start(page: Page) {
   await page.route("**/api/v1/status", (r) =>
     r.fulfill({
       json: {
+        niche: {
+          id: process.env.STUDIO_TEST_NICHE,
+          name: "Test",
+          profile: { category: "Custom" },
+        },
         youtube: true,
         worker: true,
         memory: { percent: 40 },
@@ -120,8 +125,9 @@ test("Explore live YouTube and Archive return more unique videos on scroll", asy
 }) => {
   test.skip(!process.env.STUDIO_TEST_EXPLORE_LIVE);
   await page.route("https://**/*", (r) => r.abort());
-  await page.addInitScript(() =>
-    localStorage.setItem("studio.explore.region", "PK"),
+  await page.addInitScript(
+    (id) => localStorage.setItem("studio.explore.region." + id, "PK"),
+    process.env.STUDIO_TEST_NICHE,
   );
   await page.goto("/explore");
   for (const name of ["YouTube", "Internet Archive"]) {

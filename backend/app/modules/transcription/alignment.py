@@ -5,6 +5,8 @@ import json
 
 import numpy as np
 
+from app.core.db import niche_id
+
 from .public import DATA, read_audio, save
 
 
@@ -59,7 +61,7 @@ def align(cue, energy, offset):
 
 def refine(src, cues, duration):
     key = hashlib.sha256(json.dumps([duration, cues], sort_keys=True).encode()).hexdigest()
-    cache = DATA / "analysis" / src.name / "alignment-v2"
+    cache = DATA / "analysis" / niche_id() / src.name / "alignment-v2"
     cache.mkdir(parents=True, exist_ok=True)
     path = cache / (key + ".json")
     if path.is_file():

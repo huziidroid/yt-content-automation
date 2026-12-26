@@ -52,8 +52,8 @@ with engine.connect() as conn:
         false,case when i<=50 then 'scheduled' else 'done' end,0,now(),now()
         from generate_series(1,5000) i"""))
     conn.execute(text("analyze bench_jobs"))
-    conn.execute(text("create temp table bench_drafts (like drafts including indexes)"))
-    conn.execute(text("create temp table bench_projects (like projects including indexes)"))
+    conn.execute(text("create temp table bench_drafts (like drafts including defaults including indexes)"))
+    conn.execute(text("create temp table bench_projects (like projects including defaults including indexes)"))
     conn.execute(
         text("""insert into bench_projects(id,created,asset,title,archived,credit,rights,audio_cleared)
        select i::text,now(),i::text,'sample',false,'','Personal review',false from generate_series(0,249) i""")

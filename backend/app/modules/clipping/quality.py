@@ -309,6 +309,26 @@ def finish(moment, frames, info, options):
         top = sum(any(a < 0.27 for a, _ in f.get("bands", [])) for f in portion)
         if bottom > len(portion) * 0.2 and top < bottom:
             moment["position"] = "top"
+    if (
+        options.get("framing", "auto") == "auto"
+        and options.get("wide")
+        and options.get("ratio") == "9:16"
+        and moment["genre"] in ("Gaming", "Demonstration")
+        and options.get("brief", {}).get("category") in ("Gaming", "Technology")
+    ):
+        game = moment["genre"] == "Gaming"
+        plan = None if game else shot_centers(portion, times)
+        moment.update(
+            layout="detail" if options.get("captions") else "stage",
+            position="middle",
+            size=15,
+            pushIn=False,
+            x=plan[0] if plan else 50,
+            focus=plan[1] if plan else [],
+            note="Action above the full game and facecam"
+            if game
+            else "Enlarged detail above the complete screen",
+        )
     if moment.get("review", "").endswith("check context"):
         checks.append("The local editor flagged missing context.")
     moment["outputSeconds"] = round(

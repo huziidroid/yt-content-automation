@@ -433,3 +433,31 @@ def test_active_jobs_outlive_queue_and_project_history_limits(studio, monkeypatc
     with studio() as db:
         jobs = db.scalars(Job.recent(select(Job.id).where(Job.project == pid), 60)).all()
         assert len(jobs) == 61 and jobs[-1].id == running.id
+
+
+def test_editorial_review_cannot_approve_new_export_problems(studio, monkeypatch):
+    with studio.begin() as db:
+        d = db.get(Draft, "0")
+        d.info = d.info | {"checks": ["Check title"]}
+    body = request()
+    with pytest.raises(HTTPException, match="flagged"):
+        api.publish("0", body)
+    with studio() as db:
+        assert not db.scalar(select(Job).where(Job.kind.in_(["export", "publish"])))
+    body.reviewed = True
+    jobs = api.publish("0", body)
+    assert api.publish("0", body) == jobs
+    monkeypatch.setattr(accounts, "token", lambda *_: pytest.fail("Reached credentials"))
+    with studio.begin() as db:
+        export = db.get(Job, jobs[0]["export"])
+        export.state = "done"
+        export.result = {"review": {"fastCaptions": 7}}
+    activities.deliver(jobs[0]["id"])
+    with studio.begin() as db:
+        assert "captions" in db.get(Job, jobs[0]["id"]).error
+        r = db.get(Revision, "r0")
+        r.edit = r.edit | {"volume": 100}
+        db.get(Job, jobs[1]["export"]).result = {"audio": "aac", "review": {"sound": "silent"}}
+    activities.deliver(jobs[1]["id"])
+    with studio() as db:
+        assert "silent" in db.get(Job, jobs[1]["id"]).error

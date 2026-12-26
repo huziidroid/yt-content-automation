@@ -2,8 +2,8 @@
 
 ## Publish a saved clip
 
-1. Open [Settings → Connectors](http://127.0.0.1:4310/settings/connectors). Connect a channel or profile. Use **Add YouTube channel** or **Add Instagram account** to add more. Signing in to the same account refreshes its access and keeps its schedule.
-2. Choose **Upload** on the clip or open **Post** first to choose the generated title and copy. Select the accounts to receive the clip. Selected accounts on one platform share the post copy and visibility options. Review the names and count before confirming. Use separate submissions for different copy. The video uses the saved edits, including any on-screen subtitles. The post description or caption is separate.
+1. Choose the niche in the sidebar. Open [Settings → Connectors](http://127.0.0.1:4310/settings/connectors) to connect one YouTube channel and one Instagram profile. Older accounts are available in **Settings → Niche → Review inbox**.
+2. Choose **Upload** on a saved clip or open **Post** to review the title and caption. Select the platforms for this niche and check each account name before confirming. The video uses the saved edits, including any on-screen subtitles. The post description or caption is separate.
 3. Choose **Publish now**, **Schedule**, or **Next available slot**. For weekly slots, choose the days and one local time per account in [Automations](http://127.0.0.1:4310/settings/automations). Each submission books one free slot per destination. Changing posting days affects future bookings only.
 4. Confirm the upload. Open **View jobs** to check progress, cancel a pending destination or visit the published post. To change an approved post, cancel it before delivery and submit the edited version again.
 
@@ -19,9 +19,7 @@ Reel Studio requests profile and publishing access. Meta’s configuration also 
 
 ### Manage accounts
 
-Open the menu next to an account to make it the default for new uploads, edit its weekly schedule, view the profile, or disconnect it. The first connected account for each platform starts as its default. Changing the default never redirects an existing job. If the default is removed the next account becomes the default for new uploads. A disconnected account loses its weekly schedule. Reconnect it before delivery or cancel its pending jobs. An upload already in progress may finish.
-
-A desktop Google login selects one channel at a time. Repeat sign-in to connect a second channel. Add one Instagram profile at a time using the profile picker. Filter Automations by platform, account and status.
+Open the menu next to an account to edit its weekly schedule, view the profile or disconnect it. Finish or cancel pending uploads before disconnecting. Reconnecting the same account refreshes access and keeps its schedule. Disconnecting removes the schedule. Use another [niche](niche-workspaces.md) for a different audience.
 
 ## Local scheduling
 

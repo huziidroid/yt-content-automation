@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { create } from "zustand";
+import { activeNiche, scopeQuery } from "@studio/utils";
 import { http } from "@studio/api";
 import type { Status, Project, Job, Library, Video } from "@studio/types";
 
@@ -9,10 +10,11 @@ export const client = new QueryClient({
 });
 export function useData<T>(path: string, interval?: number) {
   return useQuery<T>({
-    queryKey: [path],
+    queryKey: [path, activeNiche],
     queryFn: async ({ signal }) => (await http.get<T>(path, { signal })).data,
     enabled: Boolean(path),
     refetchInterval: interval,
+    ...(path.startsWith("/analytics") ? { gcTime: 0, staleTime: 0 } : {}),
   });
 }
 type ExplorePage = {
@@ -23,12 +25,15 @@ type ExplorePage = {
 };
 
 export function restartExplore(path: string) {
-  return client.resetQueries({ queryKey: [path, "pages"], exact: true });
+  return client.resetQueries({
+    queryKey: [path, activeNiche, "pages"],
+    exact: true,
+  });
 }
 
 export function useExplore(path: string) {
   return useInfiniteQuery({
-    queryKey: [path, "pages"],
+    queryKey: [path, activeNiche, "pages"],
     enabled: Boolean(path),
     initialPageParam: "",
     queryFn: async ({ pageParam, signal }) =>
@@ -62,7 +67,7 @@ export function refresh() {
 }
 export function useEvents() {
   useEffect(() => {
-    const events = new EventSource("/api/v1/jobs/events");
+    const events = new EventSource("/api/v1/jobs/events" + scopeQuery);
     events.onmessage = () => {
       void client.invalidateQueries({
         predicate: (q) =>

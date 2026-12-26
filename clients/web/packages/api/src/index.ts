@@ -1,5 +1,16 @@
+import { activeNiche } from "@studio/utils";
 import axios from "axios";
 export const http = axios.create({ baseURL: "/api/v1" });
+http.interceptors.request.use((config) => {
+  if (
+    activeNiche &&
+    (!config.url?.startsWith("/niches") ||
+      config.url.startsWith("/niches/" + activeNiche + "/") ||
+      config.url.startsWith("/niches/" + activeNiche + "?"))
+  )
+    config.headers.set("X-Studio-Niche", activeNiche);
+  return config;
+});
 http.interceptors.response.use(
   (r) => r,
   (error) => {

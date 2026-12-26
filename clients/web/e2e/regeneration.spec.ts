@@ -1,14 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./workspace";
 
 test("Cancel, change clip settings, return during processing and verify English output", async ({
   page,
+  request,
 }, info) => {
   const fixture = process.env.STUDIO_LOOP_PROJECT;
   test.skip(
     !fixture,
     "Requires a local Hindi interview with a repeating 55-second section.",
   );
-  const api = page.request;
+  const api = request;
   const base = "/api/v1/projects/";
   const original = await (await api.get(base + fixture)).json();
   const project = await (

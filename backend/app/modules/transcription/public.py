@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
+from app.core.db import niche_id
 from app.modules.media.public import DATA, ffmpeg, relative
 from app.modules.runtime.install import MODEL, SHA, TURBO, TURBO_SHA, verified
 from app.modules.runtime.local_models import HINDI
@@ -28,8 +29,8 @@ def word_starts(ctx, index, offset, text):
     return starts if len(starts) == len(text.split()) else []
 
 
-def whisper_model(lang):
-    path_model, digest = (TURBO, TURBO_SHA) if lang in ("hi", "ur") else (MODEL, SHA)
+def whisper_model(lang, turbo=False):
+    path_model, digest = (TURBO, TURBO_SHA) if turbo or lang in ("hi", "ur") else (MODEL, SHA)
     if not path_model.is_file() or not verified(path_model, digest):
         raise ValueError("Whisper is missing or incomplete. Run make models, then retry.")
     from pywhispercpp.model import Model
@@ -47,7 +48,7 @@ def whisper_model(lang):
     )
     return Model(
         str(path_model),
-        **hindi,
+        **({"no_context": True, "temperature_inc": 0.0} if turbo else hindi),
         n_threads=4,
         token_timestamps=True,
         split_on_word=True,
@@ -133,17 +134,19 @@ def save(path, data):
     os.replace(temp.name, path)
 
 
-def transcribe(src, info, lang, progress, vocabulary=""):
+def transcribe(src, info, lang, progress, vocabulary="", *, turbo=False):
     if not info["audio"] or lang == "off":
         return {"cues": []}
-    root = DATA / "analysis" / src.name
+    root = DATA / "analysis" / niche_id() / src.name
     root.mkdir(parents=True, exist_ok=True)
     if lang == "auto":
         lang = speech_language(src, root, info["duration"])
     use_qwen = lang == "hi" and HINDI.ready()
-    digest = HINDI.digest if use_qwen else TURBO_SHA if lang in ("hi", "ur") else SHA
+    digest = HINDI.digest if use_qwen else TURBO_SHA if turbo or lang in ("hi", "ur") else SHA
     version = "pauses-v7" if lang == "hi" else "words-v3"
     hints = ",".join(w.split("=", 1)[-1].strip() for w in vocabulary.split(",") if w.strip())
+    if turbo:
+        version = "short-en-v1"
     if use_qwen:
         version = "utterances-v2"
     if use_qwen and hints:
@@ -167,11 +170,11 @@ def transcribe(src, info, lang, progress, vocabulary=""):
 
                     model = load(str(HINDI.folder))
                 else:
-                    model = whisper_model(lang)
+                    model = whisper_model(lang, turbo)
             samples = read_audio(src, start, min(120, duration - start))
             batch = []
             split = hindi.utterances if use_qwen else hindi.chunks
-            parts = split(samples) if lang in ("hi", "ur") else [(0, samples)]
+            parts = split(samples) if turbo or lang in ("hi", "ur") else [(0, samples)]
             for offset, part in parts:
                 if len(part) <= 1600 or np.max(np.abs(part)) <= 0.004:
                     continue
@@ -197,7 +200,7 @@ def transcribe(src, info, lang, progress, vocabulary=""):
     return {
         "cues": cues,
         "file": relative(cache),
-        "engine": "Qwen3-ASR" if use_qwen else "Whisper",
+        "engine": "Qwen3-ASR" if use_qwen else "Whisper large v3 Turbo" if turbo else "Whisper",
         "language": lang,
     }
 
@@ -208,7 +211,9 @@ def english_captions(src, duration, language, progress):
 
     if not MODEL.is_file() or not verified(MODEL, SHA):
         raise ValueError("Install the local multilingual Whisper model to translate captions.")
-    cache = DATA / "analysis" / src.name / f"english-v1-{SHA[:12]}-{language}-{duration}"
+    cache = (
+        DATA / "analysis" / niche_id() / src.name / f"english-v1-{SHA[:12]}-{language}-{duration}"
+    )
     cache.mkdir(parents=True, exist_ok=True)
     cues = []
     model = None

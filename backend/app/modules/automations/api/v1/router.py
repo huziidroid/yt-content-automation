@@ -47,6 +47,7 @@ class Destination(BaseModel):
 
 
 class Publish(BaseModel):
+    reviewed: bool = False
     request: UUID
     revision: str | None = None
     mode: Literal["now", "schedule", "slot"]
@@ -168,7 +169,7 @@ def connect(
         AUTH.release()
 
 
-def entry(j):
+def entry(j, has_receipt=False):
     p = j.params
     return dict(
         id=j.id,
@@ -178,6 +179,7 @@ def entry(j):
         stage=j.stage,
         error=j.error,
         result=j.result,
+        hasReceipt=has_receipt,
         platform=p["platform"],
         account=p["name"],
         accountId=p["account"],
@@ -199,13 +201,30 @@ def recent():
             .order_by(Job.created.desc())
             .limit(200)
         )
-        jobs = db.scalars(
-            select(Job)
-            .filter_by(kind="publish")
+        from app.modules.analytics.public import Publication
+
+        has_receipt = (
+            select(Publication.id)
+            .join(Project, Project.id == Job.project)
+            .where(Publication.job == Job.id, Project.deleted_at.is_(None))
+            .correlate(Job)
+            .exists()
+        )
+        jobs = db.execute(
+            select(Job, has_receipt)
+            .where(Job.kind == "publish")
             .where(Job.state.not_in(TERMINAL) | Job.id.in_(history))
             .order_by(Job.created.desc())
         )
-        return [entry(j) for j in jobs]
+        connected = {
+            (p, a["id"]) for p in ("instagram", "youtube") for a in accounts.profiles(db, p)
+        }
+        return [
+            entry(j, linked)
+            for j, linked in jobs
+            if not j.params.get("legacyReceipt")
+            or (j.params["platform"], j.params["account"]) in connected
+        ]
 
 
 @router.post("/clips/{did}")
@@ -234,7 +253,9 @@ def publish(did: str, body: Publish):
         # must never be presented as a successful change to an approved job.
         ordered = sorted(body.targets, key=lambda t: (t.platform, t.account))
         approval = sha256(
-            body.model_copy(update={"targets": ordered}).model_dump_json().encode()
+            body.model_copy(update={"targets": ordered})
+            .model_dump_json(exclude=set() if body.reviewed else {"reviewed"})
+            .encode()
         ).hexdigest()
         previous = db.scalars(
             select(Job)
@@ -242,16 +263,34 @@ def publish(did: str, body: Publish):
             .where(Job.key.startswith(f"{project.id}/publish/{request}-"))
         ).all()
         if previous:
-            if len(previous) != len(ordered) or any(
-                j.params["draft"] != did or j.params.get("approval") != approval for j in previous
+            if (
+                any(j.params.get("legacyReceipt") for j in previous)
+                or len(previous) != len(ordered)
+                or any(
+                    j.params["draft"] != did or j.params.get("approval") != approval
+                    for j in previous
+                )
             ):
                 raise HTTPException(
                     409,
                     "The previous upload was already approved with different settings. Check Automations before submitting another upload.",
                 )
             return [entry(j) for j in previous]
+        flagged = any(
+            draft.info.get(key)
+            for key in ("checks", "postNotice", "visualWarning", "speakerWarning")
+        )
+        if flagged and not body.reviewed:
+            raise HTTPException(
+                409,
+                "Review the flagged clip and confirm its post details before scheduling or uploading.",
+            )
         asset = db.get(Asset, project.asset)
         revision = resolve_edits(db, project, asset, [draft])[0]
+        source_job = db.get(Job, draft.job)
+        source_params = (
+            source_job.params or {} if source_job and source_job.project == project.id else {}
+        )
         export = submit(
             db, project.id, "export", {"revision": revision.id, "asset": asset.id}, revision.id
         )
@@ -328,8 +367,45 @@ def publish(did: str, body: Publish):
                 if not slots:
                     raise HTTPException(409, "Set posting days and time in Automations first.")
                 at = next_slot(Slots(**slots), created, {stamp for _, stamp in active})
+            from app.modules.niches.public import Account
+
+            binding = db.scalar(
+                select(Account.id).filter_by(platform=platform, external_id=target.account)
+            )
             params = target.model_dump() | dict(
                 approval=approval,
+                binding=binding,
+                editorial={
+                    k: draft.info.get(k)
+                    for k in (
+                        "story",
+                        "genre",
+                        "layout",
+                        "start",
+                        "end",
+                        "theme",
+                        "position",
+                        "headline",
+                        "outputSeconds",
+                        "strategy",
+                        "editorialOrder",
+                        "fastCaptions",
+                        "checks",
+                        "captionLanguage",
+                    )
+                }
+                | {
+                    "briefVersion": (source_params.get("brief") or {}).get("version"),
+                    "format": source_params.get("genre", "Auto"),
+                    "preferences": (source_params.get("reviewHistory") or {}).get(
+                        "creatorRules", []
+                    ),
+                },
+                reviewed=body.reviewed,
+                reviewedFast=draft.info.get("fastCaptions", 0) if flagged and body.reviewed else 0,
+                reviewedSilent=bool(
+                    body.reviewed and "The audio track is silent." in draft.info.get("checks", [])
+                ),
                 at=at.isoformat(),
                 mode=body.mode,
                 name=account["name"],

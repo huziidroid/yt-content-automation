@@ -1,3 +1,4 @@
+import { broadcastReports } from "./analytics";
 import { JobStatus, JobTime, WorkerStatus } from "./job-status";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -10,8 +11,7 @@ import {
   ArrowUpRight,
   Unplug,
   Ellipsis,
-  Plus,
-  Star,
+  RefreshCw as ReconnectIcon,
   ChevronRight,
   CalendarPlus,
   Pencil,
@@ -25,6 +25,7 @@ import {
   Loading,
   Empty,
   Disclosure,
+  Tip,
 } from "@studio/ui";
 import {
   DropdownMenu,
@@ -96,6 +97,7 @@ type Entry = {
   platform: Platform;
   account: string;
   accountId: string;
+  hasReceipt?: boolean;
   title: string;
   at: string;
   mode: string;
@@ -115,6 +117,7 @@ function Connection({
   const [busy, setBusy] = useState(false),
     [error, fail] = useState(""),
     [unlink, ask] = useState<Account | null>(null);
+  const [reconnect, askReconnect] = useState(false);
   const [schedule, editSchedule] = useState<Account | null>(null);
   const { accounts, configured } = connection;
   const Icon = platform === "youtube" ? SquarePlay : Camera;
@@ -140,10 +143,7 @@ function Connection({
   const message = !busy && (error || connection.issue);
   const pending =
     authorizing || !!connection.waiting || !!connection.connecting;
-  async function update(
-    action: "connect" | "default" | "disconnect",
-    id?: string,
-  ) {
+  async function update(action: "connect" | "disconnect", id?: string) {
     setBusy(true);
     setAuthorizing(action === "connect" && !id);
     fail("");
@@ -161,6 +161,7 @@ function Connection({
             : undefined
           : { account: id },
       );
+      if (action === "disconnect") broadcastReports();
       if (result.url && instagram) {
         const target = new URL(result.url);
         if (
@@ -177,9 +178,7 @@ function Connection({
       notify(
         action === "connect"
           ? result.name + " connected"
-          : action === "default"
-            ? "Default updated for new uploads"
-            : "Account disconnected",
+          : "Account disconnected",
       );
     } catch (e) {
       fail((e as Error).message);
@@ -193,7 +192,9 @@ function Connection({
     <Card className={"panel connector " + platform}>
       <div className="row spread">
         <CardTitle className="row">
-          <Icon />
+          <span className="platform-symbol">
+            <Icon />
+          </span>
           {labels[platform]}
         </CardTitle>
         <Badge variant="outline" className={accounts.length ? "ready" : ""}>
@@ -202,7 +203,7 @@ function Connection({
             : choices.length
               ? "Choose account"
               : accounts.length
-                ? accounts.length + " connected"
+                ? "Connected"
                 : message
                   ? "Needs attention"
                   : configured
@@ -217,7 +218,7 @@ function Connection({
       </CardDescription>
       {accounts.length > 0 && (
         <div className="profile-list">
-          {accounts.map((item, i) => (
+          {accounts.map((item) => (
             <div className="profile-entry" key={item.id}>
               <div>
                 <strong>{item.name}</strong>
@@ -230,7 +231,17 @@ function Connection({
                     : "No weekly schedule"}
                 </p>
               </div>
-              {i === 0 && <Badge variant="secondary">Default</Badge>}
+              <Tip label="Choose when this account posts with Next available slot.">
+                <Action
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || pending}
+                  onClick={() => editSchedule(item)}
+                >
+                  <CalendarClock />
+                  Schedule
+                </Action>
+              </Tip>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Action
@@ -243,14 +254,6 @@ function Connection({
                   </Action>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {i !== 0 && (
-                    <DropdownMenuItem
-                      onSelect={() => update("default", item.id)}
-                    >
-                      <Star />
-                      Make default
-                    </DropdownMenuItem>
-                  )}
                   <DropdownMenuItem onSelect={() => editSchedule(item)}>
                     <CalendarClock />
                     Posting schedule
@@ -289,15 +292,51 @@ function Connection({
           ))}
         </div>
       )}
+      {reconnect && (
+        <Modal
+          title={"Reconnect " + labels[platform] + "?"}
+          close={() => askReconnect(false)}
+        >
+          <p>
+            Use this if Studio can no longer publish. Sign in with the same{" "}
+            {instagram ? "Instagram profile" : "YouTube channel"} for this
+            niche.
+          </p>
+          <p>
+            Reconnecting clears this account’s local reports. You’ll need to
+            enable analytics again. Your posts stay online.
+          </p>
+          {instagram && (
+            <p>
+              Choose Instagram and the matching business portfolio. Meta
+              requires messaging access. Studio never reads or sends messages.
+            </p>
+          )}
+          <div className="row actions">
+            <Button onClick={() => askReconnect(false)}>Cancel</Button>
+            <Button
+              $primary
+              onClick={() => {
+                askReconnect(false);
+                void update("connect");
+              }}
+            >
+              Continue to sign-in
+            </Button>
+          </div>
+        </Modal>
+      )}
       {unlink && (
         <Modal
           title={"Disconnect " + unlink.name + "?"}
+          busy={busy}
           close={() => ask(null)}
         >
           <p>
-            Removes this account and its weekly schedule from Reel Studio.
-            Pending uploads for this account will fail if you don't reconnect
-            before delivery. Uploads already in progress may finish.
+            Studio will remove this account, its posting schedule, reports and
+            account preferences. Links to these reports will stop working
+            permanently. Published posts stay online. Finish or cancel pending
+            uploads first.
           </p>
           {error && <Problem message={error} />}
           <div className="row spread">
@@ -332,7 +371,7 @@ function Connection({
           <Pending>
             {instagram
               ? connection.waiting
-                ? "Finish signing in with Meta…"
+                ? "Finish the current Instagram sign-in with Meta…"
                 : "Checking connection…"
               : "Choose a channel in Google…"}
           </Pending>
@@ -361,7 +400,9 @@ function Connection({
           <Action
             variant="ghost"
             disabled={busy}
-            onClick={() => update("connect")}
+            onClick={() =>
+              accounts.length ? askReconnect(true) : update("connect")
+            }
           >
             Sign in again
           </Action>
@@ -409,22 +450,31 @@ function Connection({
         </form>
       ) : configured ? (
         <div className="instagram-choices">
-          {instagram && (
+          {accounts.length > 0 ? (
             <p className="hint">
-              Choose Instagram, then select your business portfolio. Meta
-              requires messaging permission. Studio never reads or sends
-              messages.
+              Only reconnect if publishing stops working. Use Analytics access
+              below for reports.
             </p>
+          ) : (
+            instagram && (
+              <p className="hint">
+                Choose Instagram, then select your business portfolio. Meta
+                requires messaging permission. Studio never reads or sends
+                messages.
+              </p>
+            )
           )}
           <Action
             variant={accounts.length ? "outline" : "default"}
             disabled={busy}
-            onClick={() => update("connect")}
+            onClick={() =>
+              accounts.length ? askReconnect(true) : update("connect")
+            }
           >
             {accounts.length ? (
               <>
-                <Plus />
-                {instagram ? "Add Instagram account" : "Add YouTube channel"}
+                <ReconnectIcon /> Reconnect{" "}
+                {instagram ? "Instagram" : "YouTube"}
               </>
             ) : instagram ? (
               "Continue with Instagram"
@@ -461,6 +511,7 @@ function Connection({
 
 export function PublishingAccounts() {
   const { data, error, refetch } = useAccounts(5000);
+  const niche = useStatus().data?.niche;
   if (error)
     return (
       <Problem message="Publishing connections unavailable." retry={refetch} />
@@ -468,7 +519,13 @@ export function PublishingAccounts() {
   if (!data) return <Loading />;
   return (
     <>
-      <h2 className="group-heading">Publishing accounts</h2>
+      <div className="connection-intro">
+        <h2 className="group-heading">Publishing accounts</h2>
+        <p>
+          Connect one account per platform for <strong>{niche?.name}</strong>.
+          Choose a clip and approve it before Studio publishes anything.
+        </p>
+      </div>
       <div className="account-grid">
         {platforms.map((p) => (
           <Connection key={p} platform={p} connection={data[p]} />
@@ -798,6 +855,11 @@ export function Automations({ choose }: { choose: (flow: string) => void }) {
                     >
                       Cancel
                     </Action>
+                  )}
+                  {j.state === "done" && j.hasReceipt && (
+                    <Link className="textlink" to={"/analytics?job=" + j.id}>
+                      View performance
+                    </Link>
                   )}
                   {j.result?.url && (
                     <a

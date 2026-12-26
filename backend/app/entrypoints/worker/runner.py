@@ -15,7 +15,7 @@ from app.modules.assets.public import Asset
 from app.modules.clipping.public import Draft
 from app.modules.editor.public import Revision
 from app.modules.explore.public import Source
-from app.modules.jobs.public import TERMINAL, Artifact, Job, submit, update
+from app.modules.jobs.public import TERMINAL, Artifact, Job, job_workspace, submit, update
 from app.modules.jobs.workflows import STEPS
 from app.modules.projects.public import Project
 
@@ -57,15 +57,11 @@ def run(job_id, step, token):
         if step == "rank":
             from app.modules.clipping.voices import read
 
-            params = params | {"creatorStyle": read(db, params.get("creator"))}
-            from app.modules.clipping.feedback import adjustments, measurements
-            from app.modules.clipping.preferences import preferences
+            if "creatorStyle" not in params:
+                params = params | {"creatorStyle": read(db, params.get("creator"))}
+            from app.modules.clipping.preferences import for_job
 
-            params = (
-                params
-                | preferences(db, asset.id, params)
-                | {"feedback": adjustments(db.execute(measurements(asset.id)))}
-            )
+            params = params | for_job(db, params)
         if step == "revision":
             draft = db.get(Draft, params["draft"])
             revision = db.get(Revision, params["revision"])
@@ -185,6 +181,9 @@ def run(job_id, step, token):
                 for key in ("previewJob", "inspection", "story", "thumbnail", "poster"):
                     info.pop(key, None)
                 draft.info = info | result
+                from app.modules.analytics.public import capture
+
+                capture(db, draft, "edit")
         db.add(Artifact(job=job_id, step=step, data=result))
         if step == "signals" and result.get("loopSeconds"):
             row = db.get(Asset, asset.id, with_for_update=True)
@@ -201,7 +200,13 @@ def run(job_id, step, token):
                 )
         if step == "previews":
             for info in result["drafts"]:
-                db.add(Draft(project=job.project, job=job_id, info=info))
+                from app.core.db import uid
+                from app.modules.analytics.public import capture
+
+                draft = Draft(id=uid(), project=job.project, job=job_id, info=info)
+                db.add(draft)
+                db.flush()
+                capture(db, draft, "suggested")
         if step == STEPS[job.kind][-1]:
             job.result = result if step == "validate" else {"count": len(result.get("drafts", []))}
             if step == "previews":
@@ -222,12 +227,13 @@ def run(job_id, step, token):
 if __name__ == "__main__":
     threading.Thread(target=watch, daemon=True).start()
     job_id, step, token = sys.argv[1:]
-    try:
-        run(job_id, step, token)
-    except Exception as e:
-        traceback.print_exc()
-        with Session.begin() as db:
-            current = db.get(Job, job_id, with_for_update=True)
-            if current.token == token and current.state not in TERMINAL:
-                current.error = str(e)[-450:]
-        sys.exit(2 if isinstance(e, ValueError) else 1)
+    with job_workspace(job_id, Session):
+        try:
+            run(job_id, step, token)
+        except Exception as e:
+            traceback.print_exc()
+            with Session.begin() as db:
+                current = db.get(Job, job_id, with_for_update=True)
+                if current.token == token and current.state not in TERMINAL:
+                    current.error = str(e)[-450:]
+            sys.exit(2 if isinstance(e, ValueError) else 1)

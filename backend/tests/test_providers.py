@@ -546,60 +546,16 @@ def test_generation_settings_and_youtube_tracking(monkeypatch, isolated):
     assert not performance.history(a.id)
 
 
-@pytest.mark.skipif(not os.getenv("STUDIO_TEST_POSTGRES"), reason="Requires isolated PostgreSQL")
-def test_channel_analytics_verified_uploads(monkeypatch, isolated):
-    from app.modules.assets.public import Asset
+def test_global_analytics_cannot_link_uploads_or_feed_audience_scores():
+    from app.entrypoints.api.main import app
     from app.modules.clipping import analytics, feedback
     from app.modules.clipping.public import Draft
-    from app.modules.jobs.public import Job
-    from app.modules.settings.public import Setting
 
-    monkeypatch.setattr(analytics, "Session", isolated)
-    with isolated.begin() as db:
-        db.add(Setting(id=analytics.ACCOUNT, value={"channel": "our-channel", "name": "Demo"}))
-        asset = Asset(name="input.mp4", digest=uid(), size=90)
-        db.add(asset)
-        db.flush()
-        p = Project(title="test", asset=asset.id)
-        db.add(p)
-        db.flush()
-        j = Job(project=p.id, kind="clip", key=uid())
-        db.add(j)
-        db.flush()
-        draft = Draft(project=p.id, job=j.id, info={"story": {"hook": "Question"}})
-        db.add(draft)
-    calls = []
-
-    def request(req):
-        calls.append(req.url)
-        if req.url.path.endswith("/videos"):
-            owner = "our-channel" if req.url.params["id"] == "video123456" else "other"
-            return httpx.Response(200, json={"items": [{"snippet": {"channelId": owner}}]})
-        assert req.url.params["filters"] == "video==video123456"
-        return httpx.Response(
-            200,
-            json={
-                "columnHeaders": [{"name": k} for k in ("video", "views", "averageViewPercentage")],
-                "rows": [["video123456", 345, 75.5]],
-            },
-        )
-
-    monkeypatch.setattr(
-        analytics, "authorized", lambda: httpx.Client(transport=httpx.MockTransport(request))
-    )
-    with pytest.raises(ValueError, match="connected channel"):
-        analytics.link(draft.id, "another1234")
-    analytics.link(draft.id, "video123456")
-    with isolated() as db:
-        assert db.execute(feedback.measurements("other")).all() == [("Question", 75.5, asset.id)]
-        assert not db.execute(feedback.measurements(asset.id)).all()
-    analytics.sync()
-    analytics.sync()
-    assert len(calls) == 4
-    analytics.link(draft.id, None)
-    with isolated() as db:
-        assert db.get(Draft, draft.id).retention is None
-        assert not db.execute(feedback.measurements("other")).all()
+    assert not hasattr(analytics, "link") and not hasattr(analytics, "sync")
+    assert not hasattr(feedback, "measurements")
+    d = Draft(info={}, views=10, retention=20, youtube_video="video123456")
+    assert not {"views", "retention", "youtube_video"}.intersection(d.view())
+    assert "/api/v1/analytics/link" not in app.openapi()["paths"]
 
 
 @pytest.mark.skipif(not os.getenv("STUDIO_TEST_POSTGRES"), reason="Isolated PostgreSQL schema")

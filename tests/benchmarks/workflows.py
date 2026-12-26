@@ -1,11 +1,12 @@
 """Measure local workflow events without retrieving job inputs or result payloads."""
 
+import os
 import json
 from itertools import groupby
 
 from sqlalchemy import select
 
-from app.core.db import Session
+from app.core.db import Session,workspace
 from app.core.registry import metadata as metadata
 from app.modules.jobs.public import Event, Job
 from app.modules.projects.public import Project
@@ -25,7 +26,12 @@ query = (
     .join(Event, Event.job == Job.id)
     .order_by(Job.created, Job.id, Event.created)
 )
-with Session() as db:
+owner=os.getenv("STUDIO_BENCH_NICHE","")
+if len(owner)!=32 or not all(c in "0123456789abcdef" for c in owner):
+    print("Set STUDIO_BENCH_NICHE to include workflow timings for one workspace.")
+    raise SystemExit(0)
+
+with workspace(owner),Session() as db:
     rows = []
     for _, group in groupby(db.execute(query), key=lambda row: row.id):
         events = []

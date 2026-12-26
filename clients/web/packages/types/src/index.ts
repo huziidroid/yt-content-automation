@@ -103,6 +103,7 @@ export type Draft = {
   retention?: number | null;
 
   info: {
+    reviewReason?: string;
     revision?: string;
     previewJob?: string;
     socialCaption?: string;
@@ -187,6 +188,7 @@ export type Revision = {
 export type Detail = Project & {
   canRecover?: boolean;
   generation?: {
+    profileVersion?: number;
     id: string;
     state: string;
     spoken?: string;
@@ -199,7 +201,22 @@ export type Detail = Project & {
   drafts: Draft[];
   revisions: Revision[];
 };
+export type Niche = {
+  id: string;
+  name: string;
+  version: number;
+  archived: boolean;
+  profile: {
+    category: string;
+    topics: string;
+    audience: string;
+    language: string;
+    objective: string;
+    instructions: string;
+  };
+};
 export type Status = {
+  niche: Niche;
   worker: boolean;
   model: boolean;
   editorial?: boolean;

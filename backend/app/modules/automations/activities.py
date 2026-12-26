@@ -9,7 +9,7 @@ from temporalio import activity
 from app.core.db import DATA, Session, now
 from app.modules.assets.public import Asset
 from app.modules.editor.public import Revision
-from app.modules.jobs.public import TERMINAL, Job, update
+from app.modules.jobs.public import TERMINAL, Job, job_workspace, update
 from app.modules.projects.public import Project
 
 from . import accounts, publishers
@@ -33,6 +33,16 @@ def deliver(job_id):
             return error(db, j, UNCERTAIN)
         p = j.params
         export = db.get(Job, p["export"])
+        if (
+            not export
+            or export.project != j.project
+            or export.kind != "export"
+            or export.params.get("revision") != p["revision"]
+            or export.params.get("asset") != p["asset"]
+        ):
+            return error(
+                db, j, "The approved export no longer matches this post. Review the clip again."
+            )
         if export.state in ("failed", "cancelled"):
             return error(db, j, "The clip export stopped. Review it in Queue, then upload again.")
         due = (datetime.fromisoformat(p["at"]) - now()).total_seconds()
@@ -48,6 +58,22 @@ def deliver(job_id):
         if not accounts.find(accounts.profiles(db, p["platform"]), p["account"]):
             return error(db, j, "The connected account changed. Check Connectors before uploading.")
         revision = db.get(Revision, p["revision"])
+        if not revision or revision.project != j.project or revision.draft != p["draft"]:
+            return error(db, j, "The approved clip revision is missing. Review the clip again.")
+        report = export.result.get("review", {})
+        if (
+            report.get("sound") == "silent"
+            and export.result.get("audio")
+            and revision.edit.get("volume", 100) > 0
+            and not p.get("reviewedSilent")
+        ):
+            return error(
+                db, j, "Exported audio is silent. Review the sound in the editor before uploading."
+            )
+        if report.get("fastCaptions", 0) > max(4, p.get("reviewedFast", 0)):
+            return error(
+                db, j, "Several captions change too quickly. Review the subtitles before uploading."
+            )
         issue = project.export_issue(db.get(Asset, p["asset"]), revision.edit)
         if issue:
             return error(db, j, issue)
@@ -94,6 +120,9 @@ def deliver(job_id):
         j = db.get(Job, job_id, with_for_update=True)
         if not result:
             return error(db, j, failure)
+        from app.modules.analytics.public import receipt
+
+        receipt(db, j, result, export.result["sha256"])
         j.result = result
         update(db, j, "done", "Uploaded" if p["platform"] == "youtube" else "Published", 100)
     return 0
@@ -101,4 +130,5 @@ def deliver(job_id):
 
 @activity.defn
 async def publish_step(job_id: str) -> float:
-    return await asyncio.to_thread(deliver, job_id)
+    with job_workspace(job_id, Session):
+        return await asyncio.to_thread(deliver, job_id)

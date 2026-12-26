@@ -1,5 +1,6 @@
+import { ReportConnections } from "./analytics";
 import { captionThemes, CaptionSample } from "./source";
-import { ChannelSettings } from "./analytics";
+import { NicheSettings } from "./niches";
 import { Card, CardTitle, CardDescription } from "@studio/ui/shadcn/card";
 import { Badge } from "@studio/ui/shadcn/badge";
 import { Disclosure } from "@studio/ui";
@@ -9,7 +10,7 @@ import { Input } from "@studio/ui/shadcn/input";
 import { Progress } from "@studio/ui/shadcn/progress";
 import { Connections } from "./providers";
 import { Select } from "@studio/ui/select";
-import { Link, useParams, useNavigate } from "react-router";
+import { Link, useParams, useNavigate, useLocation } from "react-router";
 import {
   Tabs,
   TabsList,
@@ -34,6 +35,8 @@ import {
   RefreshCw,
   Square,
   Cpu,
+  KeyRound,
+  Cloud,
 } from "lucide-react";
 import { useData, useJobs, useStatus, act, send, notify } from "@studio/core";
 import { clock, active, media, gb } from "@studio/utils";
@@ -145,7 +148,7 @@ export function JobRow({ job: j }: { job: Job }) {
               <a
                 className="new"
                 download
-                href={media(j.result.video) + "?download=true"}
+                href={media(j.result.video) + "&download=true"}
               >
                 <Download size={16} />
                 MP4
@@ -154,7 +157,7 @@ export function JobRow({ job: j }: { job: Job }) {
                 <a
                   className="new"
                   download
-                  href={media(j.result.subtitles) + "?download=true"}
+                  href={media(j.result.subtitles) + "&download=true"}
                 >
                   SRT
                 </a>
@@ -314,12 +317,33 @@ export function System() {
   const navigate = useNavigate();
   const { data: s, error, refetch } = useStatus();
   const ready = !!s;
+  const { hash } = useLocation();
+  const [tool, setTool] = useState(hash);
+  function disclosure(anchor: string) {
+    return {
+      open: tool === anchor,
+      onOpenChange: (open: boolean) => setTool(open ? anchor : ""),
+    };
+  }
   const [flow, pickFlow] = useState("");
-  const sections = ["Connectors", "Automations", "Project", "System", "Queue"];
+  const sections = [
+    "Niche",
+    "Connectors",
+    "Automations",
+    "Project",
+    "System",
+    "Queue",
+  ];
   useEffect(() => {
-    if (location.hash === "#models")
-      document.getElementById("models")?.scrollIntoView();
-  }, [section, ready]);
+    if (!ready || section !== "connectors") return;
+    if (!["#models", "#youtube", "#external", "#reports"].includes(hash))
+      return;
+    setTool(hash);
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(hash.slice(1))?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [section, ready, hash]);
   if (error)
     return (
       <Problem
@@ -352,6 +376,9 @@ export function System() {
             </TabsTrigger>
           ))}
         </TabsList>
+        <TabsContent value="niche">
+          <NicheSettings niche={s.niche} />
+        </TabsContent>
         <TabsContent value="project">
           <Card className="panel preferences">
             <CardTitle>New project defaults</CardTitle>
@@ -364,7 +391,9 @@ export function System() {
               />
               <Select
                 label="Spoken language"
-                value={s.settings.language || "auto"}
+                value={
+                  s.settings.language || s.niche.profile.language || "auto"
+                }
                 items={languages}
                 onChange={(v) => change("language", v)}
               />
@@ -403,79 +432,145 @@ export function System() {
         <TabsContent value="queue">
           <Queue />
         </TabsContent>
-        <TabsContent value="connectors">
+        <TabsContent value="connectors" className="connections-page">
           <PublishingAccounts />
-          <h2 className="group-heading">Data and insights</h2>
-          <YoutubeSettings connected={s.youtube} />
-          <Disclosure
-            title={<>YouTube Analytics · optional</>}
-            className="run-config"
-          >
-            <ChannelSettings />
-          </Disclosure>
-          <h2 id="models" className="group-heading">
-            Local models
-          </h2>
-          <div className="model-grid">
-            {[
-              [
-                "Story selection",
-                "Qwen3 4B",
-                s.editorial,
-                "Checks the setup, opening and payoff.",
-              ],
-              [
-                "Visual analysis",
-                "SmolVLM 500M",
-                s.vision,
-                "Compares selected frames around the action.",
-              ],
-              [
-                "Studio scene analysis",
-                "Qwen3 VL 2B",
-                s.studioVision,
-                "Optional. Studio uses this model to review three frames per moment.",
-              ],
-              [
-                "Speech recognition",
-                "Whisper Small",
-                s.model,
-                "Multilingual captions from the original audio.",
-              ],
-              [
-                "Hindi & Hinglish",
-                "Qwen3 ASR 1.7B",
-                s.hindi,
-                "Speech recognition with custom names and terms.",
-              ],
-              [
-                "Speaker detection",
-                "Light-ASD",
-                s.speaker,
-                "Compares faces and audio to follow the speaker.",
-              ],
-            ].map(([title, name, ready, detail]) => (
-              <Card key={String(title)} className="model-card">
-                <div className="row spread">
-                  <CardTitle>{title}</CardTitle>
-                  <Badge
-                    variant="outline"
-                    className={ready ? "ready" : "attention"}
-                  >
-                    {ready ? "Ready" : "Not installed"}
-                  </Badge>
-                </div>
-                <strong>{name}</strong>
-                <CardDescription>{detail}</CardDescription>
-              </Card>
-            ))}
-          </div>
-          <Disclosure
-            title="External models and spending"
-            className="run-config"
-          >
-            <Connections />
-          </Disclosure>
+          <ReportConnections />
+          <section className="connection-tools">
+            <h2 className="group-heading">Tools on this Mac</h2>
+            <p>
+              These tools are shared across niches. You can create clips locally
+              without connecting a paid service.
+            </p>
+            <div className="connector-folds">
+              <Disclosure
+                {...disclosure("#youtube")}
+                title={
+                  <span className="tool-name">
+                    <KeyRound />
+                    <span>
+                      YouTube Data API
+                      <small>
+                        Search public videos and regional charts in Explore.
+                      </small>
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={s.youtube ? "ready" : ""}
+                    >
+                      {s.youtube ? "Configured" : "Set up"}
+                    </Badge>
+                  </span>
+                }
+              >
+                <YoutubeSettings connected={s.youtube} />
+              </Disclosure>
+              <div id="models" tabIndex={-1}>
+                <Disclosure
+                  {...disclosure("#models")}
+                  title={
+                    <span className="tool-name">
+                      <Cpu />
+                      <span>
+                        Local models
+                        <small>
+                          Check which models handle speech, framing and story
+                          selection.
+                        </small>
+                      </span>
+                      <Badge variant="outline">
+                        {
+                          [
+                            s.editorial,
+                            s.vision,
+                            s.studioVision,
+                            s.model,
+                            s.hindi,
+                            s.speaker,
+                          ].filter(Boolean).length
+                        }{" "}
+                        of 6 ready
+                      </Badge>
+                    </span>
+                  }
+                >
+                  <div className="model-grid">
+                    {[
+                      [
+                        "Story selection",
+                        "Qwen3 4B",
+                        s.editorial,
+                        "Checks the setup, opening and payoff.",
+                      ],
+                      [
+                        "Visual analysis",
+                        "SmolVLM 500M",
+                        s.vision,
+                        "Compares selected frames around the action.",
+                      ],
+                      [
+                        "Studio scene analysis",
+                        "Qwen3 VL 2B",
+                        s.studioVision,
+                        "Optional. Studio uses this model to review three frames per moment.",
+                      ],
+                      [
+                        "Speech recognition",
+                        "Whisper Small",
+                        s.model,
+                        "Multilingual captions from the original audio.",
+                      ],
+                      [
+                        "Hindi & Hinglish",
+                        "Qwen3 ASR 1.7B",
+                        s.hindi,
+                        "Speech recognition with custom names and terms.",
+                      ],
+                      [
+                        "Speaker detection",
+                        "Light-ASD",
+                        s.speaker,
+                        "Compares faces and audio to follow the speaker.",
+                      ],
+                    ].map(([title, name, ready, detail]) => (
+                      <Card key={String(title)} className="model-card">
+                        <div className="row spread">
+                          <CardTitle>{title}</CardTitle>
+                          <Badge
+                            variant="outline"
+                            className={ready ? "ready" : "attention"}
+                          >
+                            {ready ? "Ready" : "Not installed"}
+                          </Badge>
+                        </div>
+                        <strong>{name}</strong>
+                        <CardDescription>{detail}</CardDescription>
+                      </Card>
+                    ))}
+                  </div>
+                </Disclosure>
+              </div>
+              <div id="external" tabIndex={-1}>
+                <Disclosure
+                  {...disclosure("#external")}
+                  title={
+                    <span className="tool-name">
+                      <Cloud />
+                      <span>
+                        External models and spending
+                        <small>
+                          Connect Google or fal and set a limit for requests you
+                          approve.
+                        </small>
+                      </span>
+                      <Badge variant="outline">Optional</Badge>
+                    </span>
+                  }
+                >
+                  <Connections />
+                </Disclosure>
+              </div>
+            </div>
+          </section>
         </TabsContent>
         <TabsContent value="system">
           <h2 className="group-heading">System resources</h2>
@@ -517,6 +612,7 @@ function YoutubeSettings({ connected }: { connected: boolean }) {
   return (
     <form
       className="panel"
+      tabIndex={-1}
       id="youtube"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -542,7 +638,10 @@ function YoutubeSettings({ connected }: { connected: boolean }) {
         <h2>YouTube Data API</h2>
         <span className="tag">{connected ? "Configured" : "Disconnected"}</span>
       </div>
-      <p>Search public videos and load charts. Recordings stay on this Mac.</p>
+      <p>
+        This key is for Explore. To publish or read private reports, use the
+        account controls above.
+      </p>
       <label>
         {connected ? "Replacement key (optional)" : "YouTube API key"}
         <Input
@@ -563,7 +662,10 @@ function YoutubeSettings({ connected }: { connected: boolean }) {
           }
         />
       </label>
-      <p>Verified keys are saved in the local .env file.</p>
+      <p>
+        Testing checks access without changing your key. A verified replacement
+        updates the local .env file for every niche.
+      </p>
       {error && <Problem message={error} />}
       <div className="row">
         <Button $primary disabled={pending}>

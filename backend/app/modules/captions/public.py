@@ -90,6 +90,8 @@ def word_events(edit):
             if end - start < 0.001:
                 continue
             size = {"spotlight": 1, "newsroom": 3}.get(edit.get("theme"), 5)
+            if size == 5 and 6 <= len(words) <= 8:
+                size = (len(words) + 1) // 2
             group = i // size * size
             line = [w.translate(safe) for w in words[group : group + size]]
             yield start, end, line, i - group
@@ -139,6 +141,10 @@ def overlays(edit, width, height):
     outline = max(1, round(scale * (1.7 if edit.get("theme") == "spotlight" else 1)))
     font, border = typography(edit)
     title_top = align == 5 or edit.get("layout") in ("action", "blur") and align != 8
+    label_band = (
+        edit.get("layout") == "detail" and align == 5 and len(edit.get("headline", "")) <= 20
+    )
+    label_offset = 0.586 if label_band else 0.10
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
@@ -148,7 +154,7 @@ WrapStyle: 0
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
 Style: Words,{font},{edit["size"] * scale:.2f},&H00{color},&H00FFFFFF,&H00131319,&H80000000,-1,0,0,0,100,100,0,0,{border},{outline},0,{align},{inset},{inset},{margin},1
-Style: Title,Arial,{13 * scale:.2f},&H00FFFFFF,&H00FFFFFF,&H281A1423,&H70000000,-1,0,0,0,100,100,0,0,3,{outline * 2},0,{8 if title_top else 5},{inset},{inset},{round(height * 0.10)},1
+Style: Title,Arial,{13 * scale:.2f},&H00FFFFFF,&H00FFFFFF,&H281A1423,&H70000000,-1,0,0,0,100,100,0,0,3,{outline * 2},0,{8 if title_top else 5},{inset},{inset},{round(height * label_offset)},1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
 """
@@ -186,3 +192,18 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
         end = ass_time(min(3, edit["end"] - edit["start"]))
         events.append(f"Dialogue: 1,0:00:00.00,{end},Title,,0,0,0,,{title}")
     return header + "\n".join(events) + "\n"
+
+
+def reading_speed(edit):
+    active = []
+    if edit.get("captions", "off") != "off":
+        for cue in edit.get("cues", []):
+            a = max(edit["start"], cue["start"])
+            b = min(edit["end"], cue["end"])
+            if b <= a:
+                continue
+            start, end = output_time(a, edit), output_time(b, edit)
+            if end > start:
+                active.append((start, end, len(cue["text"].split())))
+    fast = sum(n >= 3 and n / (b - a) > 4.5 for a, b, n in active)
+    return active, fast

@@ -596,15 +596,67 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/analytics": {
+  "/api/v1/niches": {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    /** Channel */
-    get: operations["channel_api_v1_analytics_get"];
+    /** Directory */
+    get: operations["directory_api_v1_niches_get"];
+    put?: never;
+    /** Create */
+    post: operations["create_api_v1_niches_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/niches/{identifier}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Edit */
+    put: operations["edit_api_v1_niches__identifier__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/niches/{identifier}/state": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Change */
+    post: operations["change_api_v1_niches__identifier__state_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/niches/inbox": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Inbox */
+    get: operations["inbox_api_v1_niches_inbox_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -613,7 +665,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/analytics/connect": {
+  "/api/v1/niches/{identifier}/assign": {
     parameters: {
       query?: never;
       header?: never;
@@ -622,59 +674,8 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Connect */
-    post: operations["connect_api_v1_analytics_connect_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/analytics/disconnect": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Disconnect */
-    post: operations["disconnect_api_v1_analytics_disconnect_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/analytics/refresh": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Refresh */
-    post: operations["refresh_api_v1_analytics_refresh_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/analytics/clips/{draft}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Published */
-    post: operations["published_api_v1_analytics_clips__draft__post"];
+    /** Assign */
+    post: operations["assign_api_v1_niches__identifier__assign_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -921,6 +922,142 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/analytics/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Accounts Only */
+    get: operations["accounts_only_api_v1_analytics_accounts_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/analytics": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Home */
+    get: operations["home_api_v1_analytics_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/analytics/publications/{job}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lookup */
+    get: operations["lookup_api_v1_analytics_publications__job__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/analytics/posts/{identifier}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Detail */
+    get: operations["detail_api_v1_analytics_posts__identifier__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/analytics/accounts/{identifier}/enable": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Enable */
+    post: operations["enable_api_v1_analytics_accounts__identifier__enable_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/analytics/accounts/{identifier}/refresh": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Refresh */
+    post: operations["refresh_api_v1_analytics_accounts__identifier__refresh_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/analytics/accounts/{identifier}/{action}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Control */
+    post: operations["control_api_v1_analytics_accounts__identifier___action__post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/analytics/rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Change Rule */
+    put: operations["change_rule_api_v1_analytics_rules_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/status": {
     parameters: {
       query?: never;
@@ -982,6 +1119,18 @@ export interface components {
       choice?: string | null;
       /** Account */
       account?: string | null;
+    };
+    /** Assignment */
+    Assignment: {
+      /** Projects */
+      projects?: string[];
+      /** Accounts */
+      accounts?: string[];
+      /**
+       * Library
+       * @default false
+       */
+      library: boolean;
     };
     /** Body_connect_api_v1_providers_connection__name__put */
     Body_connect_api_v1_providers_connection__name__put: {
@@ -1054,14 +1203,6 @@ export interface components {
       /** Start */
       start: number;
     };
-    /** Client */
-    Client: {
-      /**
-       * Desktop
-       * Format: password
-       */
-      desktop: string;
-    };
     /** ClipOptions */
     ClipOptions: {
       /**
@@ -1091,6 +1232,11 @@ export interface components {
        * @default false
        */
       personalize: boolean;
+      /**
+       * Destination
+       * @default
+       */
+      destination: string;
       /**
        * Master
        * @default false
@@ -1304,7 +1450,8 @@ export interface components {
         | "reaction"
         | "slides"
         | "night"
-        | "action";
+        | "action"
+        | "detail";
       /**
        * X
        * @default 50
@@ -1479,8 +1626,64 @@ export interface components {
        */
       credit: string;
     };
+    /** Preference */
+    Preference: {
+      /**
+       * Account
+       * @default
+       */
+      account: string;
+      /**
+       * Genre
+       * @default Auto
+       */
+      genre: string;
+      /** Code */
+      code: string;
+      /** Active */
+      active: boolean;
+    };
+    /** Profile */
+    Profile: {
+      /** Name */
+      name: string;
+      /** Category */
+      category: string;
+      /**
+       * Topics
+       * @default
+       */
+      topics: string;
+      /**
+       * Audience
+       * @default
+       */
+      audience: string;
+      /**
+       * Instructions
+       * @default
+       */
+      instructions: string;
+      /**
+       * Language
+       * @default auto
+       * @enum {string}
+       */
+      language: "auto" | "en" | "hi";
+      /**
+       * Objective
+       * @default Balanced
+       * @enum {string}
+       */
+      objective: "Balanced" | "Story" | "Action" | "Education" | "Comedy";
+    };
     /** Publish */
     Publish: {
+      /**
+       * Reviewed
+       * @default false
+       */
+      reviewed: boolean;
       /**
        * Request
        * Format: uuid
@@ -1497,11 +1700,6 @@ export interface components {
       at?: string | null;
       /** Targets */
       targets: components["schemas"]["Destination"][];
-    };
-    /** Published */
-    Published: {
-      /** Url */
-      url: string;
     };
     /** Quote */
     Quote: {
@@ -1626,7 +1824,8 @@ export interface components {
         | "reaction"
         | "slides"
         | "night"
-        | "action";
+        | "action"
+        | "detail";
       /**
        * X
        * @default 50
@@ -2276,6 +2475,16 @@ export interface operations {
     parameters: {
       query: {
         decision: "review" | "keep" | "reject";
+        reason?:
+          | ""
+          | "opening"
+          | "context"
+          | "ending"
+          | "captions"
+          | "framing"
+          | "pace"
+          | "repeat"
+          | "audience";
       };
       header?: never;
       path: {
@@ -2929,7 +3138,7 @@ export interface operations {
       };
     };
   };
-  channel_api_v1_analytics_get: {
+  directory_api_v1_niches_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -2949,7 +3158,7 @@ export interface operations {
       };
     };
   };
-  connect_api_v1_analytics_connect_post: {
+  create_api_v1_niches_post: {
     parameters: {
       query?: never;
       header?: never;
@@ -2958,7 +3167,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["Client"];
+        "application/json": components["schemas"]["Profile"];
       };
     };
     responses: {
@@ -2982,58 +3191,108 @@ export interface operations {
       };
     };
   };
-  disconnect_api_v1_analytics_disconnect_post: {
+  edit_api_v1_niches__identifier__put: {
     parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": unknown;
-        };
+      query: {
+        version: number;
       };
-    };
-  };
-  refresh_api_v1_analytics_refresh_post: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": unknown;
-        };
-      };
-    };
-  };
-  published_api_v1_analytics_clips__draft__post: {
-    parameters: {
-      query?: never;
       header?: never;
       path: {
-        draft: string;
+        identifier: string;
       };
       cookie?: never;
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["Published"];
+        "application/json": components["schemas"]["Profile"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  change_api_v1_niches__identifier__state_post: {
+    parameters: {
+      query: {
+        action: "archive" | "restore" | "reset" | "delete";
+      };
+      header?: never;
+      path: {
+        identifier: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  inbox_api_v1_niches_inbox_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  assign_api_v1_niches__identifier__assign_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identifier: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Assignment"];
       };
     };
     responses: {
@@ -3515,6 +3774,255 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  accounts_only_api_v1_analytics_accounts_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+    };
+  };
+  home_api_v1_analytics_get: {
+    parameters: {
+      query?: {
+        account?: string;
+        offset?: number;
+        genre?: string;
+        days?: number;
+        series?: string;
+        connections_only?: boolean;
+        overview?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  lookup_api_v1_analytics_publications__job__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  detail_api_v1_analytics_posts__identifier__get: {
+    parameters: {
+      query?: {
+        account?: string | null;
+        generation?: string | null;
+      };
+      header?: never;
+      path: {
+        identifier: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  enable_api_v1_analytics_accounts__identifier__enable_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identifier: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  refresh_api_v1_analytics_accounts__identifier__refresh_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identifier: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  control_api_v1_analytics_accounts__identifier___action__post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        identifier: string;
+        action: "pause" | "resume" | "delete" | "revoke";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  change_rule_api_v1_analytics_rules_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Preference"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

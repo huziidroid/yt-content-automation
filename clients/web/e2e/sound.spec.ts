@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./workspace";
 
 test("Preview a public score on a silent draft without changing the project", async ({
   page,

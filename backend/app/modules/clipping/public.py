@@ -2,10 +2,10 @@ from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Index, String, t
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column as col
 
-from app.core.db import Base
+from app.core.db import Base, Scoped
 
 
-class Draft(Base):
+class Draft(Scoped, Base):
     __tablename__ = "drafts"
     __table_args__ = (
         Index("draft_reviewed", "created", postgresql_where=text("decision IN ('keep','reject')")),
@@ -18,3 +18,8 @@ class Draft(Base):
     youtube_video = col(String(11))
     analytics_at = col(DateTime(timezone=True))
     decision = col(String, default="review")
+
+    def view(self):
+        # Preserve legacy analytics offline until ownership can be verified.
+        private = {"views", "retention", "youtube_video", "analytics_at"}
+        return {k: v for k, v in super().view().items() if k not in private}

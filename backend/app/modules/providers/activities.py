@@ -13,7 +13,7 @@ from temporalio import activity
 
 from app.core.db import DATA, Session, now
 from app.modules.assets.public import Asset
-from app.modules.jobs.public import TERMINAL, Job, submit, update
+from app.modules.jobs.public import TERMINAL, Job, job_workspace, submit, update
 from app.modules.media.public import ffmpeg, probe, space
 from app.modules.projects.public import Project
 
@@ -173,4 +173,5 @@ def check(jid):
 
 @activity.defn
 async def provider_step(jid: str) -> str:
-    return await asyncio.to_thread(check, jid)
+    with job_workspace(jid, Session):
+        return await asyncio.to_thread(check, jid)

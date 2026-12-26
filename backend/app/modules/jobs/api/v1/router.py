@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
-from app.core.db import Session
+from app.core.db import InactiveWorkspace, Session, niche_id
 from app.modules.jobs.public import LEGACY_DOWNLOAD_ERROR, TERMINAL, Event, Job, submit, update
 from app.modules.projects.public import Project
 
@@ -25,7 +25,10 @@ async def stream():
     async def generate():
         last = None
         while True:
-            rows = await asyncio.to_thread(changes)
+            try:
+                rows = await asyncio.to_thread(changes)
+            except InactiveWorkspace:
+                return
             if rows != last:
                 yield f"data: {json.dumps(rows)}\n\n"
                 last = rows
@@ -41,7 +44,10 @@ async def stream():
 def changes():
     with Session() as db:
         latest = db.execute(
-            select(Job.updated, Job.state).order_by(Job.updated.desc()).limit(1)
+            select(Job.updated, Job.state)
+            .where(Job.niche_id == niche_id())
+            .order_by(Job.updated.desc())
+            .limit(1)
         ).first()
         return [latest.updated.isoformat(), latest.state not in TERMINAL] if latest else []
 

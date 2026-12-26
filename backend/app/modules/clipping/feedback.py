@@ -1,33 +1,7 @@
-"""Bound the influence of authorized 28-day average percentage viewed."""
+"""Offline experiment only. No access to stored reports."""
 
 from collections import defaultdict
-from datetime import timedelta
 from statistics import mean
-
-from sqlalchemy import select
-
-from app.core.db import now
-from app.modules.projects.public import Project
-
-from .public import Draft
-
-
-def measurements(asset):
-    return (
-        select(Draft.info["story"]["hook"].as_string(), Draft.retention, Project.asset)
-        .join(Project, Project.id == Draft.project)
-        .where(
-            Project.deleted_at.is_(None),
-            Project.asset != asset,
-            Draft.youtube_video.is_not(None),
-            Draft.analytics_at >= now() - timedelta(hours=48),
-            Draft.retention.is_not(None),
-            Draft.views >= 100,
-            Draft.info["story"]["hook"].as_string().is_not(None),
-        )
-        .order_by(Draft.created.desc())
-        .limit(300)
-    )
 
 
 def adjustments(rows):

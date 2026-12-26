@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from app.core.db import niche_id
 from app.modules.editor.schemas import Edit
 from app.modules.media.public import DATA, ffmpeg, probe, relative, source, space
 
@@ -218,7 +219,7 @@ def process(step, asset, params, prior, folder, progress):
     if step == "signals":
         from app.modules.analysis.public import signals
 
-        cache = DATA / "analysis" / asset.digest / "picture-v6"
+        cache = DATA / "analysis" / niche_id() / asset.digest / "picture-v6"
         cache.mkdir(parents=True, exist_ok=True)
         path = cache / "signals.json"
         if path.is_file():
@@ -245,13 +246,55 @@ def process(step, asset, params, prior, folder, progress):
         translate = (
             params.get("captionLanguage") == "en" and info["audio"] and params.get("captions")
         )
+        from app.modules.runtime.install import TURBO, TURBO_SHA, verified
+        from app.modules.transcription.verification import (
+            disagreements,
+            english,
+            pace,
+            repair_loops,
+        )
+
+        compare = (
+            params.get("quality") == "studio"
+            and params["language"] in ("auto", "en")
+            and params.get("brief", {}).get("category") in ("Gaming", "Technology")
+        )
+        share = 0.7 if translate else 1
         transcript = transcribe(
             src,
             info,
             params["language"],
-            lambda n: progress(n * 0.7 if translate else n),
+            lambda n: progress(n * share * (0.4 if compare else 1)),
             params.get("vocabulary", ""),
         )
+        if (
+            compare
+            and transcript.get("language") in ("auto", "en")
+            and (params["language"] == "en" or english(transcript["cues"]))
+        ):
+            second = {"cues": []}
+            if TURBO.is_file() and verified(TURBO, TURBO_SHA):
+                second = transcribe(
+                    src, info, "en", lambda n: progress(share * (0.4 + 0.6 * n)), turbo=True
+                )
+            from app.modules.captions.public import unreliable
+
+            if (
+                second["cues"]
+                and not unreliable(second["cues"])
+                and len(second["cues"]) >= len(transcript["cues"]) * 0.5
+            ):
+                second["cues"], second["loopAt"] = repair_loops(second["cues"], transcript["cues"])
+                from app.modules.transcription.verification import bridge_sentences, vocabulary
+
+                second["cues"] = bridge_sentences(second["cues"], transcript["cues"])
+                second["cues"] = vocabulary(second["cues"], params["brief"]["category"])
+                second["verifyAt"] = disagreements(second["cues"], transcript["cues"])
+                transcript = second
+            else:
+                transcript["verificationWarning"] = (
+                    "Second speech check unavailable or incomplete. Check captions against the audio."
+                )
         if (
             params.get("quality") == "studio"
             and params.get("words")
@@ -262,6 +305,8 @@ def process(step, asset, params, prior, folder, progress):
             from app.modules.transcription.alignment import refine
 
             transcript["cues"] = refine(src, transcript["cues"], info["duration"])
+            if "verifyAt" in transcript:
+                transcript["cues"] = pace(transcript["cues"], info["duration"])
         if params.get("captionLanguage") == "roman":
             from app.modules.transcription.roman import romanize
 
@@ -366,6 +411,9 @@ def process(step, asset, params, prior, folder, progress):
         from app.modules.clipping.quality import finish
 
         for moment in moments:
+            from app.modules.transcription.verification import retained_warnings
+
+            moment.setdefault("checks", []).extend(retained_warnings(prior["transcript"], moment))
             finish(moment, frames, info, options)
         return {
             "moments": moments,
@@ -419,9 +467,36 @@ def process(step, asset, params, prior, folder, progress):
                         "Low confidence in the opening words. Check captions."
                     )
                     moment.update(headline="", status="Review", score=min(79, moment["score"]))
+            if (
+                moment.get("layout") == "detail"
+                and captions == "word"
+                and moment["captionLanguage"] == "source"
+                and not moment.get("headline")
+            ):
+                if moment.get("gameRule"):
+                    moment["headline"] = moment["gameRule"]
+                elif moment.get("strategy") == "Technology" and not moment.get("cuts"):
+                    from app.modules.clipping.strategy import demo_topic
+
+                    topic = demo_topic(
+                        " ".join(
+                            c["text"]
+                            for c in lines
+                            if c["start"] >= moment["start"] and c["end"] <= moment["end"]
+                        )
+                    )
+                    if topic and len(topic[0]) <= 20:
+                        moment["headline"] = topic[0]
             moment["theme"] = params.get("theme", "classic")
             moment["motion"] = params.get("motion", "none")
-            if reviewer and captions == "word" and moment["theme"] == "spotlight":
+            if moment.get("layout") == "detail" and not lines:
+                moment["layout"] = "stage"
+            if (
+                reviewer
+                and captions == "word"
+                and moment["theme"] == "spotlight"
+                and moment["layout"] != "detail"
+            ):
                 devanagari = any(
                     "\u0900" <= char <= "\u097f" for line in lines for char in line["text"]
                 )
@@ -469,6 +544,10 @@ def process(step, asset, params, prior, folder, progress):
                 lambda n: progress(preview_share + (1 - preview_share) * n),
                 params | {"creatorStyle": prior["rank"].get("creatorStyle", {})},
             )
+            if params.get("quality") == "studio":
+                from .inspection import review_posts
+
+                review_posts(drafts, transcript, params.get("vision"))
         return {
             "drafts": drafts,
             "skipped": limit - len(drafts),
@@ -489,6 +568,9 @@ def process(step, asset, params, prior, folder, progress):
         updated.update(
             preview=result["video"],
             outputSeconds=result["duration"],
+            postNotice="The video was edited. Recheck the suggested post against the saved cut.",
+            postVerdict=None,
+            fastCaptions=checked["review"]["fastCaptions"],
             checks=checked["review"]["notes"],
             inspection={"frames": checked["review"]["frames"], "audio": bool(checked["audio"])},
         )

@@ -1,4 +1,6 @@
 import { Button as Action } from "@studio/ui/shadcn/button";
+import { Analytics, useReportBoundary } from "@studio/components/analytics";
+import { BarChart3 } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import {
   BrowserRouter,
@@ -35,6 +37,7 @@ import {
   notify,
 } from "@studio/core";
 import { active } from "@studio/utils";
+import { WorkspaceGate, NicheSwitcher } from "@studio/components/niches";
 import { Home, Projects } from "@studio/components/home";
 import "@fontsource-variable/inter";
 import "@studio/ui/studio.css";
@@ -60,6 +63,7 @@ const links = [
     items: [
       ["/", "Create clips", Scissors],
       ["/explore", "Explore", Compass],
+      ["/analytics", "Analytics", BarChart3],
     ],
   },
   {
@@ -78,6 +82,7 @@ const links = [
 
 function App() {
   useEvents();
+  useReportBoundary();
   const { pathname } = useLocation();
   const status = useStatus().data;
   const jobs = useJobs().data || [];
@@ -121,6 +126,7 @@ function App() {
           </svg>
           Reel<span>Studio</span>
         </Link>
+        <NicheSwitcher />
         {links.map((group) => (
           <nav key={group.section}>
             <small>{group.section}</small>
@@ -157,7 +163,7 @@ function App() {
                 <PanelLeft />
               </Action>
             </Tip>
-            <span className="crumb">Workspace</span>
+            <span className="crumb">{status?.niche.name}</span>
             <ChevronRight size={14} />
             {title}
           </div>
@@ -183,6 +189,7 @@ function App() {
               <Route path="/projects" element={<Projects />} />
               <Route path="/projects/:id" element={<Review />} />
               <Route path="/projects/:id/edit" element={<Editor />} />
+              <Route path="/analytics" element={<Analytics />} />
               <Route path="/explore" element={<Explore />} />
               <Route path="/saved" element={<Explore saved />} />
               <Route
@@ -218,7 +225,9 @@ createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={client}>
     <BrowserRouter>
       <TooltipProvider delayDuration={500}>
-        <App />
+        <WorkspaceGate>
+          <App />
+        </WorkspaceGate>
       </TooltipProvider>
     </BrowserRouter>
   </QueryClientProvider>,

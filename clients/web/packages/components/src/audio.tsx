@@ -1,3 +1,4 @@
+import { scopeQuery } from "@studio/utils";
 import { useState, useRef, useLayoutEffect } from "react";
 import type { Edit } from "@studio/types";
 import { act, send, useData } from "@studio/core";
@@ -28,7 +29,7 @@ export function Voiceover({
           remember({ key: voice, seconds: e.currentTarget.duration })
         }
         controls
-        src={"/api/v1/sound/" + voice}
+        src={"/api/v1/sound/" + voice + scopeQuery}
       />
       {voiceLength &&
         voiceLength.key === voice &&
