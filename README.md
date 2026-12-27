@@ -93,7 +93,9 @@ Use `make check` for backend tests, architecture checks, formatting, TypeScript 
 
 ## Analytics
 
-Open **Settings → Connectors → Analytics access** for the current niche. Enable reporting for each desired account. Confirmed Studio posts appear in **Analytics**. Choose **Editorial review** to set a preference, then select that same audience and format under personalization in **Get clips**. See [setup, privacy and test results](docs/analytics-release.md).
+Open **Settings → Connectors → Analytics access** for the current niche. Enable reporting for each desired account. Confirmed Studio posts appear in **Analytics**. Choose **Clip preferences** to set a preference, then select that same audience and format under personalization in **Get clips**. See [setup, privacy and test results](docs/analytics-release.md).
+
+New clips use [your reviews](docs/niche-ranker.md) and [watch data](docs/local-feedback.md) together by default. Adjust either in **Clip settings → Learning**. A single account is selected automatically. For a niche with multiple accounts, choose one in Setup to include its eligible watch data. Consistent performance can outweigh reviews. YouTube stays in reporting mode until derived use is approved. See the [dual-niche benchmark](docs/dual-niche-improvements.md).
 
 ## Backup and recovery
 

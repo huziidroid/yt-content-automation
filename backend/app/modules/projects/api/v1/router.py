@@ -45,8 +45,9 @@ class ClipOptions(BaseModel):
     quality: Literal["fast", "balanced", "studio"] = "balanced"
     storyMode: bool = False
     fresh: bool = False
-    personalize: bool = False
-    destination: str = Field("", pattern=r"^([0-9a-f]{32})?$")
+    personalize: bool = True
+    feedbackTarget: str = Field("auto", pattern=r"^(auto|off|[0-9a-f]{32})$")
+    destination: str = Field("auto", pattern=r"^(auto|[0-9a-f]{32})?$")
     master: bool = False
     genre: Literal[
         "Auto",
@@ -391,6 +392,9 @@ def current_generation(db, pid):
     visible = {
         k: v for k, v in params.items() if k in ClipOptions.model_fields and k != "corrected"
     }
+    if visible.get("feedbackTarget", "auto") not in ("auto", "off"):
+        visible["destination"] = visible["feedbackTarget"]
+        visible["feedbackTarget"] = "auto"
     spoken = db.scalar(
         select(Artifact.data["language"].astext).where(
             Artifact.job == job, Artifact.step == "transcript"
@@ -536,10 +540,12 @@ def queue_clip(db, p, params, key):
     if params.corrected and params.corrected[-1].end > db.get(Asset, p.asset).info["duration"]:
         raise HTTPException(422, "Subtitles must use timestamps from this recording.")
     settings = snapshot(db, params) | {"asset": p.asset}
+    # submit() adds review history and a cutoff after the user settings are frozen.
+    requested = Job.params.delete_path(["reviewHistory"]).delete_path(["rankBefore"])
     active = db.scalar(
         select(Job)
-        .filter_by(project=pid, kind="clip", params=settings)
-        .where(Job.state.not_in(TERMINAL))
+        .filter_by(project=pid, kind="clip")
+        .where(Job.state.not_in(TERMINAL), requested == settings)
     )
     return (active or submit(db, pid, "clip", settings, key)).brief()
 

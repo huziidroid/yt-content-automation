@@ -2341,3 +2341,16 @@ summary {
 .reports [role="tabpanel"] > .row.spread {
   margin-top: 12px;
 }
+.feedback-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: #c6bbf6;
+}
+.feedback-status > svg {
+  flex-shrink: 0;
+}
+.platform-identity + .feedback-status {
+  margin-top: 10px;
+}

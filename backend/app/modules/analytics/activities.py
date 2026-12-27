@@ -15,6 +15,7 @@ from app.modules.niches.public import Account, Niche
 from app.modules.projects.public import Project
 
 from . import access
+from .feedback import native_value
 from .providers import Access, Unsupported, instagram, youtube
 from .public import Grant, Observation, Publication, Run, clear_reports
 
@@ -148,6 +149,10 @@ def sync_scoped(run_id):
         row.next_check = next(
             (initial + timedelta(hours=h) for h in periods if hours < h), stamp + timedelta(days=25)
         )
+        # Late or incomplete day-three reports get one more chance before day seven.
+        if row.status == "verified" and 72 <= hours < 84:
+            if native_value(a.platform, result["metrics"]) is None:
+                row.next_check = initial + timedelta(hours=84)
         if row.status != "verified":
             db.execute(delete(Observation).where(Observation.publication == row.id))
             row.next_check = stamp + timedelta(hours=2 if row.status == "processing" else 24)
@@ -155,6 +160,10 @@ def sync_scoped(run_id):
             # A delayed daily report must not replace a verified retention curve.
             if a.platform == "youtube" and any(k.startswith("public") for k in result["metrics"]):
                 window = "public-" + window
+            # A manual refresh after day three must not overwrite the comparable report.
+            if window == "72":
+                if hours >= 96 or native_value(a.platform, result["metrics"]) is None:
+                    window = "followup-72"
             stmt = insert(Observation).values(
                 account=a.id,
                 publication=row.id,
@@ -163,7 +172,9 @@ def sync_scoped(run_id):
                 observed_at=stamp,
             )
             db.execute(
-                stmt.on_conflict_do_update(
+                stmt.on_conflict_do_nothing(index_elements=["publication", "window"])
+                if window == "72"
+                else stmt.on_conflict_do_update(
                     index_elements=["publication", "window"],
                     set_={"observed_at": stamp, "metrics": result["metrics"]},
                 )

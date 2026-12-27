@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from app.modules.captions.public import output_time, plain, source_time
+from app.modules.clipping.public import headline_terms
 from app.modules.media.public import DATA, ffmpeg, relative
 from app.modules.reframing.speakers import mesh
 from app.modules.runtime.install import FACE, MESH
@@ -59,20 +60,32 @@ def expression(frame, face):
 
 def choose_frame(preview, edit, words):
     duration = output_time(edit["end"], edit)
-    terms = set(re.findall(r"\w{3,}", edit.get("coverText", "").casefold()))
-    mentions = [at for at, w in words if w.casefold().strip(".,!?") in terms]
+    terms = headline_terms(edit.get("coverText", ""))
+    mentions = [at for at, w in words if terms.intersection(headline_terms(w))]
+    # A later score or price can contradict an otherwise sharp cover.
+    numbers = set(re.findall(r"\b\d+(?:[.,]\d+)?\b", edit.get("coverText", "")))
+    exact = [at for at, w in words if w.strip("$₹£€.,!?") in numbers]
     capture = cv2.VideoCapture(str(preview))
     detector = None
     use_mesh = True
     selected = source_time(duration / 2, edit)
     peak = edit.get("peak", selected)
     action = edit.get("genre") in {"Gaming", "Challenge", "Sport", "Demonstration"}
+    # The speaker may be recapping a play over a motionless lobby or loading card.
+    replay = edit.get("genre") == "Gaming" and bool(exact) and not edit.get("gameRule")
+    if replay and any(2 < t - peak < 9 for t in exact):
+        # A bright peak just before a late score call is often the scene transition.
+        peak = source_time(max(0, output_time(peak, edit) - 1.5), edit)
     best = -float("inf")
     top = False
     try:
         # Score a bounded set of frames, always in playback order.
         samples = {duration * n / 12 for n in range(1, 12)}
         samples.add(min(0.97 * duration, max(0.03 * duration, output_time(peak, edit))))
+        for at in (exact or mentions)[:6]:
+            target = output_time(at, edit)
+            for lead in (0, 3, 6) if replay else (0,):
+                samples.add(max(0, min(duration - 0.05, target - lead)))
         for elapsed in sorted(samples):
             capture.set(cv2.CAP_PROP_POS_MSEC, elapsed * 1000)
             ok, frame = capture.read()
@@ -116,8 +129,27 @@ def choose_frame(preview, edit, words):
                                     "Expression model unavailable", exc_info=True
                                 )
                         score += 0.4 * (1 - abs((x + fw / 2) / w - 0.5))
-            if any(abs(t - at) < 2 for t in mentions):
-                score += 0.5
+            if exact:
+                # Damage calls and commentary can follow the action by several seconds.
+                # Favor a score counter at its timestamp, but avoid a blank transition.
+                proximity = min(abs(at - t) for t in exact)
+                score += (7 if edit.get("gameRule") else 2) / (1 + 3 * proximity)
+            if replay:
+                # Compare only the play area so animated captions don't imply movement.
+                capture.set(cv2.CAP_PROP_POS_MSEC, max(0, elapsed - 0.4) * 1000)
+                ok, prior = capture.read()
+                if ok:
+                    before = cv2.cvtColor(prior, cv2.COLOR_BGR2GRAY)
+                    motion = cv2.absdiff(gray, before)[h // 3 : 2 * h // 3].mean()
+                    if motion < 4:
+                        score -= 5
+            if center.std() < 22 or edges[h // 3 : h * 2 // 3].mean() < 2:
+                score -= 5
+            elif not exact and any(abs(t - at) < 1.5 for t in mentions):
+                score += 3 if edit.get("genre") == "Demonstration" else 1.5
+            if edit.get("genre") == "Demonstration":
+                # Avoid filling a phone-sized cover with dense screen text.
+                score -= 4 * max(upper, lower) if max(upper, lower) < 1 else 0
             score += (1.35 if action else 0.35) / (1 + abs(at - peak))
             score -= min(upper, lower)
             if score > best:
@@ -175,7 +207,10 @@ def thumbnail(src, edit, words):
     poster = preview.with_name(preview.stem + "-poster.jpg")
     target = preview.with_name(preview.stem + "-cover.jpg")
     height = {"9:16": 1920, "4:5": 1350, "1:1": 1080}[edit["ratio"]]
-    vf = picture_filter(edit | {"start": at}, 1080, height) + ",setsar=1,format=yuv420p"
+    cover_edit = edit | {"start": at}
+    if edit["layout"] in {"stage", "detail", "reaction"}:
+        cover_edit.update(layout="blur", focus=[])
+    vf = picture_filter(cover_edit, 1080, height) + ",setsar=1,format=yuv420p"
     with TemporaryDirectory(dir=target.parent) as folder:
         temp = Path(folder)
         if edit.get("coverText"):

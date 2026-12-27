@@ -163,6 +163,18 @@ def test_missed_time_and_dst():
     assert api.next_slot(slots, after, set()).day == 15
 
 
+def test_reconnected_destination_requires_new_approval(studio, monkeypatch):
+    monkeypatch.setattr(accounts, "binding", lambda *args: "original")
+    jobs = api.publish("0", request())
+    with studio.begin() as db:
+        db.get(Job, jobs[0]["export"]).state = "done"
+    monkeypatch.setattr(accounts, "binding", lambda *args: "replacement")
+    monkeypatch.setattr(accounts, "token", lambda *args: pytest.fail("unexpected token request"))
+    for job in jobs:
+        assert activities.deliver(job["id"]) == 0
+    assert all("connected account changed" in job["error"] for job in api.recent())
+
+
 def test_delivery_does_not_repeat_after_disconnect_or_timeout(studio, tmp_path, monkeypatch):
     jobs = api.publish("0", request())
     video = tmp_path / "export.mp4"
@@ -191,6 +203,32 @@ def test_delivery_does_not_repeat_after_disconnect_or_timeout(studio, tmp_path, 
     assert fresh[0]["export"] != jobs[0]["export"]
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"items": [{"id": "another-channel"}]},
+        {"items": []},
+        {"items": [{"id": "youtube1"}, {"id": "another-channel"}]},
+        {"items": [{"id": "youtube1"}], "nextPageToken": "more"},
+        {},
+        None,
+    ],
+)
+def test_youtube_verifies_destination_before_sending_metadata(tmp_path, data):
+    methods = []
+
+    def mock(req):
+        methods.append(req.method)
+        assert req.url.path == "/youtube/v3/channels" and req.url.params["mine"] == "true"
+        assert not req.content
+        return httpx.Response(503 if data is None else 200, json=data)
+
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        with pytest.raises(accounts.Issue, match="channel"):
+            publishers.youtube(client, request().targets[0].model_dump(), tmp_path / "video", None)
+    assert methods == ["GET"]
+
+
 def test_adapters_stream_local_video(tmp_path):
     video = tmp_path / "file.mp4"
     video.write_bytes(b"local MP4 bytes")
@@ -200,6 +238,8 @@ def test_adapters_stream_local_video(tmp_path):
 
     def mock(req):
         assert "secret" not in str(req.url)
+        if req.url.path.endswith("/channels"):
+            return httpx.Response(200, json={"items": [{"id": "youtube1"}]})
         if req.url.path.endswith("/videos"):
             assert json.loads(req.content)["status"]["privacyStatus"] == "private"
             return httpx.Response(200, headers={"location": "https://www.googleapis.com/session"})

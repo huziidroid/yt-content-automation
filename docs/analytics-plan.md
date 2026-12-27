@@ -2,6 +2,8 @@
 
 [Implementation and verification](analytics-release.md) · Gaming, Technology and future niches · local Mac, PostgreSQL and Temporal
 
+The following is the original proposal. The [local feedback release](local-feedback.md) supersedes its proposed ranking defaults and records the outstanding platform approval question.
+
 ## Product decision
 
 Start from a post published by Reel Studio, follow it back to the exact edit, and let the creator choose what to try next for that audience. Automatically refresh authorized reports. Keep native platform measurements separate from Studio's editorial judgments. A short clip can be a good story even when its reach is small.
@@ -94,7 +96,7 @@ A playback spike could reflect confusion. A high skip rate could reflect distrib
 
 **Conditional automation.** YouTube restricts new derived data and metrics by default. Additional uses require the applicable audit, application and amendment. Scope approval for the exact use. Meta's documented access does not establish general permission for account-specific training. Verify separately whether experiments, derived recommendations, automatic scoring or training are allowed. Approval for one does not unlock the others. The useful reporting and creator preference product can ship without any of these additional uses.
 
-If a platform permits outcome-based optimization, start with one editable rule in one account and format. Compare similar duration ranges, source types, languages and publication ages. Keep promotion, organic, crossposted and unknown traffic separate. Never assign a negative result to a missing measurement. Run a proposed rank order silently against baseline first. Limit any later preference effect to a tie-break among clips that pass quality checks. Enforce explicit overrides and safety gates. Record provenance, confidence, expiry and an undo path. Pause on drift, revoke or insufficient evidence. No shared training or cross-account fallback.
+If a platform permits outcome-based optimization, start with one editable rule in one account and format. Compare similar duration ranges, source types, languages and publication ages. Keep promotion, organic, crossposted and unknown traffic separate. Never assign a negative result to a missing measurement. Run a proposed rank order silently against baseline first. The [current local ranking policy](local-feedback.md) limits promotions to comparable clips that pass quality checks. Enforce explicit overrides and safety gates. Record provenance, confidence, expiry and an undo path. Pause on drift, revoke or insufficient evidence. No shared training or cross-account fallback.
 
 **Validation.** Publication is selective, which introduces [selection bias](https://proceedings.mlr.press/v48/schnabel16.html). Evaluate automatically generated top-three sets on unseen recording families, with reviewer order randomized and variant names hidden. Include missing outputs, duplicate stories, factual errors, reading time, complete endings, correction minutes and failures. Compare brief-only against personalized ranking separately in each niche. Include mixed recordings, tutorials, interviews, Hindi and Hinglish. Use public Kixy examples for visual comparisons only.
 

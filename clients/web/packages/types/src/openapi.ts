@@ -1229,12 +1229,17 @@ export interface components {
       fresh: boolean;
       /**
        * Personalize
-       * @default false
+       * @default true
        */
       personalize: boolean;
       /**
+       * Feedbacktarget
+       * @default auto
+       */
+      feedbackTarget: string;
+      /**
        * Destination
-       * @default
+       * @default auto
        */
       destination: string;
       /**

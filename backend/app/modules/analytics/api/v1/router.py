@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on, insert
 
 from app.core.db import Session, niche_id, now, uid
-from app.modules.analytics import access
+from app.modules.analytics import access, feedback
 from app.modules.analytics.public import (
     Grant,
     Observation,
@@ -64,7 +64,11 @@ def summary(post):
         status=post.status,
         published=post.published_at,
         revision=post.revision,
-        editorial=post.details.get("editorial") or {},
+        editorial={
+            k: v
+            for k, v in (post.details.get("editorial") or {}).items()
+            if k not in ("context", "preferences")
+        },
     )
 
 
@@ -189,6 +193,7 @@ def home(
                     id=row.id,
                     name=row.details["name"],
                     platform=row.platform,
+                    watchAllowed=feedback.learning_allowed(row.platform),
                     status=state,
                     enabled=bool(g and g.enabled),
                     checked=g.checked if g else None,
@@ -199,6 +204,21 @@ def home(
         if connections_only:
             return {"accounts": info}
         selected = owned(db, account) if account else (rows[0] if rows else None)
+        for entry in info:
+            if (
+                entry["enabled"]
+                and entry["status"] == "ready"
+                and (overview or selected and selected.id == entry["id"])
+            ):
+                examples = feedback.references(
+                    db, entry["id"], entry["generation"], period, before=now()
+                )
+                groups, choices = feedback.patterns(examples)
+                entry["feedback"] = dict(
+                    recordings=max((len(group) for group in groups.values()), default=0),
+                    minimum=feedback.MIN_RECORDINGS,
+                    active=bool(choices),
+                )
         posts = []
         more = False
         pairs = []

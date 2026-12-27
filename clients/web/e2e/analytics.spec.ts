@@ -18,6 +18,16 @@ test("Only the selected niche sees its post, metrics and preferences", async ({
     "aria-selected",
     "true",
   );
+  await expect(page.getByText(/Local feedback · 0 of 6/)).toHaveCount(2);
+  await page
+    .getByRole("button", {
+      name: "About automatic feedback for Gaming creator",
+    })
+    .tap();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "average percentage viewed",
+  );
+  await page.keyboard.press("Escape");
   await expect(page.locator(".recharts-bar-rectangle")).toHaveCount(4);
   await page.screenshot({
     path: info.outputPath("overview.png"),
@@ -327,4 +337,33 @@ test("Pausing one account in another tab hides its numbers without affecting the
     await ig.getByRole("button", { name: "Resume reports" }).click();
   }
   await expect(match).toContainText("1,290 views");
+});
+
+test("Shared clips default to no cross-account feedback", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(baseURL !== "http://127.0.0.1:4317", "Disposable accounts only");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Gaming", exact: true }).click();
+  await page.getByRole("button", { name: "Clip settings" }).click();
+  const dialog = page.getByRole("dialog");
+  const select = dialog.getByRole("combobox", { name: "Audience" });
+  await expect(select).toContainText("niche only");
+  await select.click();
+  await expect(page.getByRole("option", { name: /Technology/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Instagram · Gaming Reels/ }).click();
+  await dialog
+    .getByRole("button", { name: /Your reviews .* watch data/i })
+    .click();
+  await expect(select).toContainText("Instagram · Gaming Reels");
+  const watch = dialog.getByRole("switch", { name: "Watch data" });
+  const local = dialog.getByRole("switch", { name: "Your reviews" });
+  await expect(watch).toBeChecked();
+  await expect(local).toBeChecked();
+  await local.click();
+  await expect(watch).toBeChecked();
+  await expect(select).toContainText("Instagram · Gaming Reels");
+  await dialog.getByRole("tab", { name: "Setup" }).click();
+  await expect(select).toContainText("Instagram · Gaming Reels");
 });

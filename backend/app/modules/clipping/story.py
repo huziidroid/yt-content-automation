@@ -147,7 +147,7 @@ def sentence_end(text):
 def boundary(cues, i, length):
     """Choose a complete end near the requested length, allowing a short answer to finish."""
     start = cues[i]["start"]
-    best = None
+    best = complete = None
     choices = []
     has_question = False
     for j in range(i, len(cues)):
@@ -157,6 +157,8 @@ def boundary(cues, i, length):
             break
         best = j + 1
         has_question |= "?" in c["text"]
+        if duration >= 8 and sentence_end(c["text"]) and not c["text"].endswith(("?", "؟")):
+            complete = best
         if duration < length * 0.55 or not sentence_end(c["text"]):
             continue
         penalty = abs(duration / length - 1) + (0.02 if duration < length else 0)
@@ -169,4 +171,43 @@ def boundary(cues, i, length):
         if has_question and not c["text"].endswith("?"):
             penalty -= 0.12
         choices.append((penalty, j + 1))
-    return cues[i : min(choices)[1] if choices else best]
+    stop = min(choices)[1] if choices else best
+    if complete and (not choices or cues[stop - 1]["text"].endswith(("?", "؟"))):
+        stop = complete
+    return cues[i:stop]
+
+
+VERDICT = re.compile(
+    r"\b(?:worth it|takeaway|verdict|bottom line|deal breaker|(?:big|huge|clear) win|"
+    r"worked well|better than|cheaper than|has an edge|recommend|that's (?:it|my experience))\b",
+    re.I,
+)
+NEW_TEST = re.compile(
+    r"^(?:now |next |while |moving on|since |as for |let's (?:also )?(?:try|talk|test)|"
+    r"but where |another |want to |one more |switching to |the next )",
+    re.I,
+)
+
+
+def demonstration_end(group):
+    """End after a verdict before the presenter changes subjects, at cue boundaries."""
+    start = group[0]["start"]
+    sentence = []
+    for i, cue in enumerate(group[:-1]):
+        sentence.append(cue["text"])
+        if not sentence_end(cue["text"]):
+            continue
+        statement = " ".join(sentence)
+        sentence.clear()
+        if cue["end"] - start < 12 or cue["text"].endswith("?"):
+            continue
+        lead = " ".join(c["text"] for c in group[i + 1 : i + 4])
+        if NEW_TEST.search(lead) and VERDICT.search(statement):
+            return group[: i + 1]
+        if re.match(
+            r"^(?:as for|moving on to|let's (?:also )?(?:talk|test)|but where .*?shines|switching to|the next test)\b",
+            lead,
+            re.I,
+        ):
+            return group[: i + 1]
+    return group

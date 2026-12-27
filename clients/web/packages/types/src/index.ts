@@ -91,6 +91,15 @@ export type Job = {
     subtitles?: string;
     count?: number;
     skipped?: number;
+    rankLanguage?: string | null;
+    watchTieBreak?: boolean;
+    watchRanking?: { ready: boolean; changed: boolean };
+    localRanker?: {
+      recordings: number;
+      minimum: number;
+      ready: boolean;
+      changed: boolean;
+    } | null;
   };
 };
 export type Draft = {

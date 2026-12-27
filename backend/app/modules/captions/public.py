@@ -138,6 +138,12 @@ def overlays(edit, width, height):
     align = {"top": 8, "middle": 5, "bottom": 2, "lower": 2}[edit["position"]]
     inset = round(width * 0.05)
     margin = round(height * (0.255 if edit["position"] == "lower" else 0.08))
+    # Leave the HUD and embedded credits inside the active picture unobscured.
+    if edit["position"] == "lower" and height > 1.6 * width:
+        if edit.get("layout") == "action":
+            margin = round(height * 0.115)
+        elif edit.get("layout") == "blur":
+            margin = round(height * 0.19)
     outline = max(1, round(scale * (1.7 if edit.get("theme") == "spotlight" else 1)))
     font, border = typography(edit)
     title_top = align == 5 or edit.get("layout") in ("action", "blur") and align != 8

@@ -173,7 +173,32 @@ POST_NOTES = {
 }
 
 
-def review_posts(drafts, cues, vision):
+def date_warning(src, words):
+    """Compare nearby on-screen years with the spoken claim. Never rewrite speech."""
+    import cv2
+
+    from app.modules.clipping.vision import screen_text
+
+    years = [(at, w.strip(".,!?")) for at, w in words if re.fullmatch(r"(?:19|20)\d\d[.,!?]?", w)]
+    if not years:
+        return
+    video = cv2.VideoCapture(str(src))
+    try:
+        for at, year in years[:3]:
+            for offset in (0, -2, 1):
+                video.set(cv2.CAP_PROP_POS_MSEC, max(0, at + offset) * 1000)
+                ok, image = video.read()
+                if not ok:
+                    continue
+                lines = " ".join(screen_text(image, accurate=True))
+                found = set(re.findall(r"\b(?:19|20)\d\d\b", lines))
+                if len(found) == 1 and year not in found:
+                    return f"Speech says {year}. A nearby frame shows {next(iter(found))}. Verify the date."
+    finally:
+        video.release()
+
+
+def review_posts(drafts, cues, vision, src=None):
     """Validate only final candidates, after releasing the writing model."""
     import json
 
@@ -196,7 +221,16 @@ def review_posts(drafts, cues, vision):
             if STUDIO_VISION.ready():
                 try:
                     frames, _ = sample(DATA / d["preview"], d, False)
-                    speech = " ".join(w for _, w in retained(d, cues))
+                    words = retained(d, cues)
+                    speech = " ".join(w for _, w in words)
+                    if src and (warning := date_warning(src, words)):
+                        checks.append(warning)
+                    poster = cv2.imread(str(DATA / d["poster"])) if d.get("poster") else None
+                    if poster is not None:
+                        frames = frames.copy()
+                        frames[len(frames) // 2] = cv2.resize(
+                            poster, (frames.shape[2], frames.shape[1])
+                        )
                     if len(speech) > 4000:
                         mid = len(speech) // 2
                         speech = (
@@ -216,6 +250,11 @@ def review_posts(drafts, cues, vision):
                     answer = reviewer.verdict(
                         frames,
                         POST_CHECK
+                        + (
+                            " The middle picture is the proposed cover. Check its numbers and subject. "
+                            if poster is not None
+                            else ""
+                        )
                         + json.dumps(evidence, ensure_ascii=False)
                         + "\nAre this title and the captions a fair description? Answer Yes or No.",
                         {"YES", "NO"},

@@ -6,7 +6,7 @@ from datetime import datetime
 import httpx
 from temporalio import activity
 
-from app.core.db import DATA, Session, now
+from app.core.db import DATA, INBOX, Session, niche_id, now
 from app.modules.assets.public import Asset
 from app.modules.editor.public import Revision
 from app.modules.jobs.public import TERMINAL, Job, job_workspace, update
@@ -55,7 +55,11 @@ def deliver(job_id):
         project = db.get(Project, j.project)
         if project.deleted_at or project.asset != p["asset"]:
             return error(db, j, "The project or recording changed. Review the clip again.")
-        if not accounts.find(accounts.profiles(db, p["platform"]), p["account"]):
+        if (
+            not accounts.find(accounts.profiles(db, p["platform"]), p["account"])
+            or (niche_id() != INBOX and not p.get("binding"))
+            or accounts.binding(db, p["platform"], p["account"]) != p.get("binding")
+        ):
             return error(db, j, "The connected account changed. Check Connectors before uploading.")
         revision = db.get(Revision, p["revision"])
         if not revision or revision.project != j.project or revision.draft != p["draft"]:

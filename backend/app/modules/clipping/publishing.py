@@ -419,6 +419,185 @@ def fallback(draft, words):
     )
 
 
+def demonstrated_result(lines):
+    """Keep an operation and its subject together. Never turn a failed attempt into a win."""
+    for i, line in enumerate(lines):
+        if re.search(r"\b(?:not|never|no|cannot|failed|unable|without)\b|n['’]t\b", line, re.I):
+            continue
+        export = re.search(
+            r"\b(?:saved|exported)\b[^.!?]{0,90}\b(STL|OBJ|FBX|GLB|USDZ)\b", line, re.I
+        )
+        if export and re.search(r"\b(?:3D|model|Blender|mesh)\b", line, re.I):
+            fmt = export[1].upper()
+            return f"3D model to {fmt}", f"How did the 3D model get exported to {fmt}?", line
+        if re.search(r"\b(?:install|set up|configure)\b", line, re.I) and (
+            re.search(r"\bAI agents?\b", line, re.I)
+            or (
+                i
+                and re.search(r"\bAI agents?[.!]$", lines[i - 1], re.I)
+                and re.match(r"(?:right )?from setup\b", line, re.I)
+            )
+        ):
+            return "Setting up AI agents", "How easy is it to set up AI agents?", line
+        if re.search(r"\b(?:replaced|swapped|upgraded)\b.{0,35}\bCPU\b.{0,25}\bRAM\b", line, re.I):
+            return "CPU and RAM", "Which computer parts could be replaced?", line
+
+
+def align_post(post, speech, strategy, previous):
+    """Anchor all public text to a single supported scene in the retained speech."""
+    from .strategy import EXPLANATION, TECH, demo_topic
+
+    if not re.search(r"\b(the|this|to|that|you|was|what|why|how|and|for)\b", speech, re.I):
+        return
+    lines = [
+        line.strip()
+        for line in re.split(r"(?<=[.!?])\s+", speech)
+        if 10 <= len(line) <= 145
+        and line.endswith((".", "!"))
+        and not re.search(
+            r"(?i)^(?:in this video|like and|thank you|subscribe|you guys see)\b", line
+        )
+        and "..." not in line
+    ]
+    if not lines:
+        return
+    title = post["title"]
+    cover = post.get("coverText", "")
+    if strategy == "Technology":
+        topic = demo_topic(speech)
+        if topic and topic[1].casefold() not in {t.casefold() for t in previous}:
+            cover, title = topic
+    terms = headlines.terms(title)
+
+    def relevance(line):
+        overlap = len(terms & headlines.terms(line))
+        return (
+            4 * overlap
+            + bool(TECH.search(line))
+            + bool(EXPLANATION.search(line))
+            + line.startswith(("But ", "So "))
+        )
+
+    quote = max(lines, key=relevance)
+    if strategy == "Technology":
+        # Different workloads have different constraints. Keep the demonstrated result.
+        if re.search(r"\bgaming\b", speech, re.I) and re.search(
+            r"\b(?:fps|frames per second)\b", speech, re.I
+        ):
+            verdict = next(
+                (s for s in lines if re.search(r"\b(?:smooth|stutter\w*|laggy|loud)\b", s, re.I)),
+                None,
+            )
+            if verdict:
+                cover, title, quote = (
+                    "Gaming performance",
+                    "How smooth was the gaming test?",
+                    verdict,
+                )
+                setting = next(
+                    (
+                        line
+                        for line in lines
+                        if re.search(r"\b(?:fps|frames per second)\b", line, re.I)
+                    ),
+                    None,
+                )
+                if setting and setting != verdict and lines.index(setting) < lines.index(verdict):
+                    quote = f"{setting}” … “{verdict}"
+                if re.search(r"\bDLSS\b", speech):
+                    title, cover = "How smooth was the DLSS test?", "Gaming with DLSS"
+        elif result := demonstrated_result(lines):
+            cover, title, quote = result
+        elif re.search(r"\bdisplay\b", speech, re.I) and re.search(r"\bsunlight\b", speech, re.I):
+            title, cover = "How readable is the display in sunlight?", "Display in sunlight"
+            quote = max(
+                lines,
+                key=lambda s: len(
+                    headlines.terms(s) & {"bright", "sunlight", "display", "usable", "reflection"}
+                ),
+            )
+        elif re.search(r"\b(heavy|heavier|weight)\b", title, re.I):
+            quote = next(
+                (s for s in lines if re.search(r"\b(carrying|carried|felt|feel)\b", s, re.I)), quote
+            )
+        elif "then vs now" in cover.lower():
+            quote = next(
+                (s for s in lines if re.search(r"modern|comparable|anymore", s, re.I)), quote
+            )
+        elif "upgrades" in cover.lower():
+            quote = next(
+                (s for s in lines if re.search(r"soldered|replaceable|socketed", s, re.I)), quote
+            )
+    if strategy == "Gaming":
+        from .strategy import mechanic_score
+
+        if mechanic_score(speech):
+            unlock = re.search(r"\bunlock ([A-Z][\w-]+)\b", speech)
+            if unlock and re.search(r"\b(?:level \d+|battle pass)\b", speech, re.I):
+                title = f"What does it take to unlock {unlock[1]}?"
+                cover = f"Unlocking {unlock[1]}"
+                quote = next(
+                    (s for s in lines if re.search(r"\b(?:level \d+|battle pass)\b", s, re.I)),
+                    quote,
+                )
+                post["socialCaption"] = f"“{quote}”"
+        if condition := re.search(
+            r"\b(invisible|hidden|invulnerable) (?:if|when) you ([a-z]+(?: [a-z]+)?)\b[.!?]",
+            speech,
+            re.I,
+        ):
+            title = f"What happens when you {condition[2]}?"
+            cover = f"When are you {condition[1]}?"
+            quote = next((s for s in lines if condition[0] in s), quote)
+        elif named := re.search(r"\b(?i:look at|meet|found|got) ([A-Z][\w-]{2,})[.!]", speech):
+            if speech.count(named[1]) >= 2:
+                title = cover = f"Take a look at {named[1]}"
+                quote = next((s for s in lines if named[1] in s), quote)
+        elif (question := re.search(r"\b(?:Why|How|What|Can|Where)\b[^.!?]{8,62}\?", speech)) and (
+            len(speech.split()) < 32 or re.search(r"\b(?:glitch|bug|hack)\b", title, re.I)
+        ):
+            title = cover = question[0]
+            reply = speech[question.end() :].strip()
+            quote = next((s for s in lines if s in reply), lines[-1])
+            if 10 <= len(reply) <= 110 and reply.endswith((".", "!")):
+                quote = reply
+            post["socialCaption"] = f"“{quote}”"
+        if fact := next(
+            (
+                s
+                for s in lines
+                if re.search(r"\b(?:only playing|finally unlocked|first time playing)\b", s, re.I)
+            ),
+            None,
+        ):
+            if len(fact) < 70:
+                title, cover, quote = fact, fact, fact
+        numbers = set(re.findall(r"\b\d+\b", title))
+        matching = [s for s in lines if numbers and numbers <= set(re.findall(r"\b\d+\b", s))]
+        if matching:
+            quote = max(matching, key=relevance)
+        if re.search(r"\bclutch\b", title, re.I) and not re.search(r"\bclutch\b", speech, re.I):
+            title = re.sub(r"(?i)\s+(?:in (?:a )?)?clutch\b", "", title)
+            cover = ""
+    if not cover or (
+        headlines.terms(cover)
+        - headlines.terms(title)
+        - headlines.terms(quote)
+        - headlines.terms(speech)
+    ):
+        cover = title if len(title) <= 52 else headlines.cover_phrase(title, "", speech)
+    if (len(cover.split()) < 2 or len(headlines.terms(cover)) < 2) and len(title) <= 40:
+        cover = title
+    if title != post["title"] and title in previous:
+        return
+    if title != post["title"]:
+        post["headlines"] = [dict(title=title, score=1)]
+    post.update(title=title, coverText=cover)
+    if headlines.terms(title) & headlines.terms(quote) or strategy == "Technology":
+        post["socialCaption"] = f"“{quote}”"
+    post.pop("captionsByPlatform", None)
+
+
 def make_post(src, draft, words, writer, write):
     import cv2
 
@@ -430,7 +609,7 @@ def make_post(src, draft, words, writer, write):
     key = hashlib.sha256(
         json.dumps(
             [
-                "post-v12" if words else "post-visual-v13",
+                "post-v17" if words else "post-visual-v13",
                 writer.style,
                 EDITOR.revision,
                 preview.stat().st_mtime_ns,
@@ -502,6 +681,12 @@ def make_post(src, draft, words, writer, write):
                     "football",
                     "soccer",
                     "championship",
+                    "glitch",
+                    "hack",
+                    "replace",
+                    "replaces",
+                    "bug",
+                    "demo",
                     "tournament",
                     "record",
                 }
@@ -534,32 +719,8 @@ def make_post(src, draft, words, writer, write):
             or captions.get("youtube") != post["socialCaption"]
         ):
             post.pop("captionsByPlatform", None)
-    if draft.get("strategy") == "Technology" and words and write:
-        from .strategy import EXPLANATION, TECH, demo_topic
-
-        topic = demo_topic(speech)
-        if topic and topic[1].casefold() not in {t.casefold() for t in writer.previous}:
-            label, title = topic
-            post.update(title=title, coverText=label, headlines=[dict(title=title, score=1)])
-
-        quotes = [
-            s
-            for s in re.split(r"(?<=[.!?])\s+", speech)
-            if 24 <= len(s) <= 205
-            and s.endswith(".")
-            and TECH.search(s)
-            and not s.lower().startswith(("in this video", "and of course"))
-        ]
-        if quotes:
-            quote = max(
-                quotes,
-                key=lambda s: (
-                    len(headlines.terms(s) & headlines.terms(post["title"])),
-                    bool(EXPLANATION.search(s)),
-                ),
-            )
-            post["socialCaption"] = f"“{quote}”"
-            post.pop("captionsByPlatform", None)
+    if write and not anchored and words and draft.get("strategy"):
+        align_post(post, speech, draft["strategy"], writer.previous)
     if post.get("socialCaption") and not post.get("captionsByPlatform"):
         text = post["socialCaption"]
         post["captionsByPlatform"] = {

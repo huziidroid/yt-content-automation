@@ -35,6 +35,45 @@ def strategy(kind, brief):
         return "Technology"
 
 
+def unresolved_call(text):
+    ending = " ".join(text.split()[-15:])
+    calls = list(
+        re.finditer(
+            r"\b(?:get (?:this|that|him|her)|look out|don't fight|incoming|hurry|watch out|be careful)\b",
+            ending,
+            re.I,
+        )
+    )
+    if re.search(
+        r"\b(?:here we go|let's (?:push|fight)|incoming|watch your (?:left|right)|more smoke|be careful)[.! ]*$",
+        ending,
+        re.I,
+    ):
+        return True
+    return bool(calls) and not re.search(
+        r"\b(?:won|lost|escaped|finished|eliminated|saved|got (?:it|him|them)|both down|he's down|victory|defeat)\b",
+        ending[calls[-1].end() :],
+        re.I,
+    )
+
+
+MECHANIC = re.compile(
+    r"\b(?:left click|right click|press|hold|tap|equip|interact|activate|invisible|invisibility|"
+    r"unlock\w*|dash|transform\w*|level \d+|battle pass|respawn\w*|teleport\w*)\b",
+    re.I,
+)
+
+
+def mechanic_score(text):
+    """Favor a playable discovery with an explanation over an isolated reaction."""
+    actions = list(MECHANIC.finditer(text))
+    if len({m.group().lower() for m in actions}) < 2:
+        return 0
+    first = actions[0].start()
+    focused = len(text[:first].split()) < 40
+    return (17 if focused else 4) + (9 if "?" in text[:first] else 0)
+
+
 def weigh(c, profile):
     text = c["passage"]
     if not text or not profile:
@@ -63,6 +102,42 @@ def weigh(c, profile):
     ):
         delta -= 12
     if profile == "Gaming":
+        # Subtitle sound cues and repeated alerts do not establish a payoff.
+        effects = re.findall(r"\*[^*]{2,30}\*", text)
+        if len(effects) >= 3 and len(effects) * 5 >= len(words):
+            delta -= 35
+            c["checks"].append("Mostly sound cues. Check the visual outcome.")
+        if re.search(
+            r"\b(?:stream alerts?|double alerts?|resubscrib\w*|gifted subs?)\b", text, re.I
+        ):
+            c["checks"].append("Stream notification interrupts the story.")
+        if re.search(r"\b\d+ (?:elims?|kills?),? \d+ (?:people )?(?:alive|left)\b", intro, re.I):
+            delta -= 20
+        if re.search(
+            r"\b(?:eliminated|saved|escaped|won|victory|down|dead|defeated|unlocked|healed|survived|(?:\d+|one|two|three) left)\b",
+            " ".join(words[-22:]),
+            re.I,
+        ):
+            delta += 18
+        if re.search(r"\b(?:unlock|reach|equip)\b", text, re.I) and re.search(
+            r"\b(?:level \d+|battle pass)\b", text, re.I
+        ):
+            delta += 15
+        delta += mechanic_score(text)
+        if not PLAY.search(text) and not MECHANIC.search(text) and not RESULT.search(text):
+            delta -= 20
+        # Commentary also has reveals, reactions and mechanics outside combat.
+        if re.search(
+            r"\b(unlock|controls?|abilities|ability|upgrade|level|damage|weapon|skin|buy)\b",
+            text,
+            re.I,
+        ):
+            delta += 10
+        if re.search(r"\b(can|how|why|what|which)\b.*\?", intro, re.I) and len(words) > 12:
+            delta += 6
+        if unresolved_call(text):
+            delta -= 25
+            c["checks"].append("The play ends on an instruction before the outcome.")
         if re.search(
             r"\b(look out|wait|watch (?:out|it)|be careful|oh no|hurry|help|let's see)[.! ]*$",
             text,
@@ -77,6 +152,28 @@ def weigh(c, profile):
         if re.search(r"(.{4,35}?)\1{3,}", text, re.I):
             delta -= 15
     if profile == "Technology":
+        if re.search(
+            r"\b(?:push(?:ed)? it (?:even )?harder|next test|let's (?:see|try|look|test)|we'll find out|coming up next)[.! ]*$",
+            text,
+            re.I,
+        ):
+            c["checks"].append("The ending introduces another test.")
+        if re.match(
+            r"^(when they|while all|but the|in the meantime|as I|that being said)\b", text, re.I
+        ):
+            delta -= 15
+        # A focused comparison should not lose to a tour of unrelated features.
+        tests = sum(
+            bool(re.search(feature, text, re.I))
+            for feature in (
+                r"\b(?:speakers?|bass|microphones?)\b",
+                r"\b(?:brightness|sunlight|reflections?|HDR)\b",
+                r"\b(?:benchmarks?|frame rate|gaming|FPS)\b",
+                r"\b(?:AI agents?|AI tools?)\b",
+                r"\b(?:battery life|charging speed|thermal\w*|fans)\b",
+            )
+        )
+        delta -= 12 * max(0, tests - 2)
         # A recurring technical subject should be identifiable near the start and payoff.
         from .headlines import terms
 
@@ -124,34 +221,18 @@ def verify(c, profile):
             c["score"] -= 14
         if c.get("outcome") in ("IMPACT", "REACTION"):
             c["score"] += 8
-        if c.get("outcome") == "MENU":
+        if c.get("outcome") == "MENU" and not mechanic_score(c["passage"]):
             c["score"] -= 18
         opening = c["passage"][:90]
-        ending = c["passage"][-95:]
         # A warning followed by a change in play beats a cut ending at the warning.
         if re.search(
             r"\b(?:behind you|watch (?:out|your)|look out|incoming|ambush)\b", opening, re.I
         ) and RESULT.search(c["passage"][25:]):
             c["score"] += 12
-        if re.search(
-            r"\b(?:get (?:this|that|him|her)|look out|don't fight|incoming|hurry|watch out|be careful)\b",
-            ending,
-            re.I,
-        ) and not RESULT.search(ending):
+        if unresolved_call(c["passage"]) and not c["checks"]:
             c["score"] -= 23
             c["checks"].append("Check the outcome after the final call to action.")
     if profile == "Technology":
-        # A recurring technical subject should be identifiable near the start and payoff.
-        from .headlines import terms
-
-        words = c["passage"].split()
-        shared = terms(" ".join(words[:20])) & terms(" ".join(words[-36:]))
-        names = {
-            w.lower().rstrip("s")
-            for w in re.findall(r"\b(?:[A-Z]\w*[a-z][A-Z]\w+|[A-Za-z]+\d+\w*)", c["passage"])
-        }
-        if any(len(term) >= 4 and c["passage"].lower().count(term) >= 3 for term in shared & names):
-            c["score"] += 12
         if re.match(
             r"(?i)^(?:in this (?:episode|video)|today we|let's talk|we're going to)", c["passage"]
         ):
@@ -230,6 +311,48 @@ def game_post(text, rule):
             captionsByPlatform={"youtube": summary, "instagram": summary, "tiktok": title},
             headlines=[dict(title=title, score=1)],
         )
+
+    # Use a real callout when no score is announced. Keep the challenge and
+    # the quoted warning separate so the callout never implies a result.
+    warnings = [
+        line
+        for line in calls
+        if 3 <= len(line.split()) <= 9
+        and len(line) <= 50
+        and not re.search(r"[$£₹€*\d]|\b(?:money|cash|bill|donation|subscribe)\b", line, re.I)
+        and re.search(
+            r"\b(?:vehicle|enemy|squad|sniper|team|health|shield|ammo|weapon|grenade|bridge|tower|zone|ambush)\b",
+            line,
+            re.I,
+        )
+    ]
+    if warnings:
+        call = max(warnings, key=lambda s: (s.endswith("!"), len(set(s.split()))))
+        return dict(
+            title=f"“{call}” · {rule.replace(' ', '-')} Challenge",
+            coverText=call,
+            socialCaption=f"{rule} on the line. “{call}”",
+        )
+
+
+def topic_label(speech):
+    """Short subjects grounded in the retained words, without predicting a result."""
+    for pattern, label in (
+        (
+            r"\b(?:display|screen)\b.{0,160}\bsunlight\b|\bsunlight\b.{0,160}\bdisplay\b",
+            "Screen in sunlight",
+        ),
+        (r"\bAI agents?\b", "AI agents"),
+        (r"\b3D\b.{0,250}\b(?:export\w*|saved|file)\b", "3D export"),
+        (r"\bsoldered\S* .{0,40}\bRAM\b", "Soldered RAM"),
+        (r"\b(?:replace\w*|swap\w*)\b.{0,48}\bRAM\b", "Replacing RAM"),
+        (r"\brepair\w*\b", "Repairability"),
+        (r"\bupgrad\w*\b", "Upgrades"),
+        (r"\b(?:FPS|frames per second)\b", "Frame rate"),
+        (r"\bbattery life\b", "Battery life"),
+    ):
+        if re.search(pattern, speech, re.I):
+            return label
 
 
 def demo_topic(speech):

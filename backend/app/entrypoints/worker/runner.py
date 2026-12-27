@@ -1,6 +1,7 @@
 """Run one stage in an isolated native process. Never publish a stale attempt."""
 
 import os
+import shutil
 import signal
 import sys
 import threading
@@ -41,6 +42,10 @@ def remember_music(job_id, token):
 def run(job_id, step, token):
     from app.modules.media.services import process
 
+    adapted = False
+    watch_ready = False
+    local_ranker = None
+    rank_language = None
     with Session() as db:
         job = db.get(Job, job_id)
         video_only = False
@@ -59,9 +64,6 @@ def run(job_id, step, token):
 
             if "creatorStyle" not in params:
                 params = params | {"creatorStyle": read(db, params.get("creator"))}
-            from app.modules.clipping.preferences import for_job
-
-            params = params | for_job(db, params)
         if step == "revision":
             draft = db.get(Draft, params["draft"])
             revision = db.get(Revision, params["revision"])
@@ -85,6 +87,46 @@ def run(job_id, step, token):
                     select(Artifact).where(Artifact.job == job_id, Artifact.step.in_(needs[step]))
                 )
             }
+        if step in ("rank", "previews"):
+            from app.modules.analytics.feedback import control_group, for_run
+            from app.modules.clipping import ranker
+            from app.modules.clipping.preferences import apply_examples, for_job
+
+            models = {}
+            language = ranker.spoken_language(
+                previous["transcript"], params.get("language", "auto")
+            )
+            if params.get("personalize") and params.get("rankBefore"):
+                if not ranker.in_scope(db, job):
+                    # A retry may use a new standard shortlist, never a revoked one.
+                    if step == "previews" and not previous["rank"].get("standardOnly"):
+                        raise ValueError(
+                            "Clip preferences changed. Start a new generation with current settings."
+                        )
+                    params = params | dict(personalize=False, fresh=False, feedbackScope=None)
+                else:
+                    rank_language = language
+                    models = ranker.for_job(db, job, rank_language)
+            params = params | for_job(db, params)
+            # Holdout jobs still use the same review model.
+            examples = {}
+            if params.get("feedbackScope") and not control_group(asset.digest):
+                examples = for_run(db, job, language)
+            if step == "rank":
+                trained = {genre for genre, model in models.items() if model.weights}
+                params = params | {"extraGenres": sorted(trained.union(examples))}
+            elif rank_language is not None or params.get("feedbackScope"):
+                moments = previous["rank"]["moments"]
+                limit = params["limit"]
+                watch_ready = bool(moments and moments[0]["genre"] in examples)
+                if rank_language is not None and not params.get("prompt"):
+                    local_ranker = ranker.apply(moments, models, limit)
+                if watch_ready:
+                    adapted = apply_examples(
+                        moments, examples, limit, models=models, votes=params["preferences"]
+                    )
+                # Both signals share a single reserve candidate.
+                del moments[limit + int(params["quality"] == "studio") :]
     folder = DATA / "jobs" / job_id / token
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -128,6 +170,37 @@ def run(job_id, step, token):
         job = db.get(Job, job_id, with_for_update=True)
         if job.token != token or job.state in TERMINAL:
             return
+        if step == "rank" and job.params.get("rankBefore") and not params.get("personalize"):
+            result["standardOnly"] = True
+        if rank_language is not None:
+            if not ranker.in_scope(db, job, lock=True):
+                shutil.rmtree(folder, ignore_errors=True)
+                raise ValueError(
+                    "Clip preferences changed. Start a new generation with current settings."
+                )
+            if (
+                local_ranker
+                and local_ranker["ready"]
+                and ranker.for_job(db, job, rank_language, lock=True) != models
+            ):
+                shutil.rmtree(folder, ignore_errors=True)
+                raise RuntimeError(
+                    "Clip preferences changed during rendering. Retry with current reviews."
+                )
+        if watch_ready:
+            # Rendering runs without database locks. Never commit a revoked decision.
+            from app.modules.analytics.public import Grant
+            from app.modules.niches.public import Niche
+
+            db.get(Niche, job.niche_id, with_for_update={"read": True})
+            db.scalar(
+                select(Grant)
+                .filter_by(account=params["feedbackScope"]["account"])
+                .with_for_update(read=True)
+            )
+            if for_run(db, job, language) != examples:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise RuntimeError("Feedback changed during rendering. Retry with current access.")
         if step == "fetch":
             project = db.get(Project, job.project, with_for_update=True)
             if project.asset or project.deleted_at:
@@ -214,6 +287,9 @@ def run(job_id, step, token):
                     "loopSeconds": result.get("loopSeconds"),
                     "spoken": result.get("spoken"),
                     "skipped": result.get("skipped", 0),
+                    "localRanker": local_ranker,
+                    "watchRanking": {"ready": watch_ready, "changed": adapted},
+                    "rankLanguage": language,
                 }
             update(db, job, "done", "Complete", 100)
         else:

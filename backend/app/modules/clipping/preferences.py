@@ -3,7 +3,7 @@
 from collections import defaultdict
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 
 from app.core.db import niche_id
 from app.modules.jobs.public import Job
@@ -13,7 +13,19 @@ from app.modules.projects.public import Project
 from .public import Draft
 
 
-def history(asset, same_source, since=None, destination="", genre="Auto"):
+def same_audience(destination):
+    """Legacy jobs could set the watch account separately from the review account."""
+    saved = func.nullif(Job.params["destination"].astext, "")
+    pinned = func.nullif(Job.params["feedbackScope"]["account"].astext, "")
+    owner = Job.params["feedbackScope"]["owner"].astext
+    return and_(
+        func.coalesce(saved, pinned, "") == destination,
+        pinned.is_(None) | (pinned == destination),
+        owner.is_(None) | (owner == niche_id()),
+    )
+
+
+def history(asset, same_source, since=None, destination="", genre="Auto", personal=True):
     return (
         select(
             Project.asset,
@@ -29,9 +41,15 @@ def history(asset, same_source, since=None, destination="", genre="Auto"):
             Project.deleted_at.is_(None),
             Draft.created >= datetime.fromisoformat(since) if since else True,
             Draft.job.in_(
-                select(Job.id).where(
+                select(Job.id)
+                .correlate(Draft)
+                .where(
+                    Job.niche_id == niche_id(),
+                    Job.project == Draft.project,
+                    Job.kind == "clip",
+                    Job.params["personalize"].as_boolean().is_(personal),
                     Job.params["brief"]["learnFrom"].astext == since,
-                    func.coalesce(Job.params["destination"].astext, "") == destination,
+                    same_audience(destination),
                     func.coalesce(Job.params["genre"].astext, "Auto") == genre,
                 )
             )
@@ -49,9 +67,13 @@ def preferences(db, asset, params):
     result = {}
     since = params.get("brief", {}).get("learnFrom")
     if params.get("fresh"):
+        personal = bool(params.get("personalize"))
+        target = params.get("destination") or (params.get("feedbackScope") or {}).get("account", "")
         result["avoid"] = [
             (a, b)
-            for _, _, a, b, *_ in db.execute(history(asset, True))
+            for _, _, a, b, *_ in db.execute(
+                history(asset, True, since, target, params.get("genre", "Auto"), personal)
+            )
             if a is not None and b is not None
         ]
     if eligible(db, params):
@@ -107,7 +129,10 @@ def eligible(db, params):
         niche
         and period
         and period == niche.profile.get("learnFrom")
-        and (not destination or db.get(Account, destination))
+        and (
+            not destination
+            or db.scalar(select(Account.id).filter_by(id=destination, niche_id=niche_id()))
+        )
     )
 
 
@@ -141,7 +166,14 @@ def for_job(db, params):
     ):
         return values
     if params.get("fresh"):
-        values["avoid"] = frozen.get("avoid", [])
+        niche = db.get(Niche, niche_id())
+        audience = params.get("destination") or (params.get("feedbackScope") or {}).get("account")
+        if (
+            niche
+            and frozen.get("period") == niche.profile.get("learnFrom")
+            and (not audience or db.get(Account, audience))
+        ):
+            values["avoid"] = frozen.get("avoid", [])
     if eligible(db, params):
         saved = restored(frozen)
         values.update(known=saved["known"], preferences=saved["preferences"])
@@ -186,3 +218,74 @@ def adjust(candidate, selected):
         "short" in selected and candidate.get("end", 999) - candidate.get("start", 0) <= 30,
     ]
     return min(5, 3 * sum(map(bool, matches)))
+
+
+def apply_examples(moments, examples, limit, *, models=None, votes=None):
+    """Combine the audience rule and the local preference model in one ranking."""
+    from .ranker import checked, score
+
+    if not examples or len(moments) < 2:
+        return False
+
+    def matches(c, pattern):
+        feature = (
+            (c.get("story") or {}).get("hook") if pattern.feature == "hook" else c.get("layout")
+        )
+        return feature == pattern.value
+
+    def quality(c, pattern):
+        # The general editor awards 18 points for a question or specific detail.
+        # Offset it by nine comparison points for an audience that prefers direct openings.
+        hook = (c.get("story") or {}).get("hook")
+        if (
+            pattern.feature == "hook"
+            and pattern.value == "Direct start"
+            and hook in ("Question", "Specific opening")
+        ):
+            return c["score"] - 9
+        return c["score"]
+
+    def value(c, pattern):
+        hook = (c.get("story") or {}).get("hook")
+        model = (models or {}).get(c["genre"])
+        vote = (votes or {}).get((c["genre"], hook), 0)
+        preference = float(score(model, c)) * 2 if model and model.weights else 0
+        # Do not undo votes already included in quality scores.
+        bonus = min(3, max(-3, preference)) if not vote else 0
+        return quality(c, pattern) + bonus + (9 if matches(c, pattern) else 0)
+
+    initial = moments.copy()
+    for index in range(min(limit, len(moments))):
+        base = moments[index]
+        pattern = examples.get(base.get("genre"))
+        if not pattern or not checked(base) or not pattern.comparable(base.get("outputSeconds")):
+            continue
+        if matches(base, pattern):
+            continue
+        winner = index
+        for j in range(index + 1, len(moments)):
+            other = moments[j]
+            if (
+                not checked(other)
+                or other["genre"] != base["genre"]
+                or not pattern.comparable(other.get("outputSeconds"))
+            ):
+                break
+            if not matches(other, pattern):
+                continue
+            if any(
+                c.get("ruleBonus", 0) > other.get("ruleBonus", 0)
+                or quality(c, pattern) - quality(other, pattern) > 8
+                for c in moments[index:j]
+            ):
+                continue
+            if value(other, pattern) > value(moments[winner], pattern):
+                winner = j
+        if winner != index:
+            moments.insert(index, moments.pop(winner))
+    if initial == moments:
+        return False
+    for order, c in enumerate(moments, 1):
+        c.setdefault("originalOrder", c["editorialOrder"])
+        c["editorialOrder"] = order
+    return True

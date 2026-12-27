@@ -45,6 +45,7 @@ def isolated_studio(before_analytics=None):
         conn.execute(text(f"create schema {schema}"))
     try:
         with (
+            patch.dict(os.environ, {"YOUTUBE_WATCH_RANKING_APPROVED": "1"}),
             patch.object(db, "engine", engine),
             patch.object(accounts, "config", return_value={}),
             patch.object(accounts.Keyring, "get_password", return_value=None),

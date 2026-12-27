@@ -36,7 +36,10 @@ def excerpts(candidates, cues, prompt):
         b = bisect_left(starts, c["end"] - 0.15)
         passage = c["passage"]
         if len(passage) > 760:
-            passage = passage[:380] + " … " + passage[-380:]
+            mid = len(passage) // 2
+            passage = (
+                passage[:270] + " … " + passage[mid - 110 : mid + 110] + " … " + passage[-270:]
+            )
         rows.append(
             dict(
                 id=i + 1,

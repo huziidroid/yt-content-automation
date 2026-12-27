@@ -24,6 +24,19 @@ def chunks(path):
 
 
 def youtube(client, p, video, cover):
+    # Verify the refreshed token before sending even the post title or caption.
+    try:
+        response = client.get(
+            "https://www.googleapis.com/youtube/v3/channels",
+            params={"part": "id", "mine": "true"},
+            timeout=12,
+        )
+        channels = response.raise_for_status().json()
+        identities = [c["id"] for c in channels["items"]]
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        raise Issue("Could not verify the YouTube channel. Nothing was uploaded.") from exc
+    if channels.get("nextPageToken") or identities != [p["account"]]:
+        raise Issue("YouTube channel changed. Reconnect the approved channel in Connectors.")
     size = video.stat().st_size
     response = client.post(
         "https://www.googleapis.com/upload/youtube/v3/videos",

@@ -468,25 +468,24 @@ def process(step, asset, params, prior, folder, progress):
                     )
                     moment.update(headline="", status="Review", score=min(79, moment["score"]))
             if (
-                moment.get("layout") == "detail"
+                moment.get("strategy") in ("Technology", "Gaming")
+                and params.get("framing", "auto") == "auto"
                 and captions == "word"
                 and moment["captionLanguage"] == "source"
                 and not moment.get("headline")
             ):
                 if moment.get("gameRule"):
                     moment["headline"] = moment["gameRule"]
-                elif moment.get("strategy") == "Technology" and not moment.get("cuts"):
-                    from app.modules.clipping.strategy import demo_topic
+                elif moment.get("strategy") == "Technology":
+                    from app.modules.clipping.publishing import retained
+                    from app.modules.clipping.strategy import demo_topic, topic_label
 
-                    topic = demo_topic(
-                        " ".join(
-                            c["text"]
-                            for c in lines
-                            if c["start"] >= moment["start"] and c["end"] <= moment["end"]
-                        )
-                    )
-                    if topic and len(topic[0]) <= 20:
-                        moment["headline"] = topic[0]
+                    words = retained(moment, lines)
+                    intro = " ".join(word for time, word in words if time < moment["start"] + 18)
+                    topic = demo_topic(" ".join(word for _, word in words))
+                    label = topic_label(intro) or (topic[0] if topic else None)
+                    if label and len(label) <= 20:
+                        moment["headline"] = label
             moment["theme"] = params.get("theme", "classic")
             moment["motion"] = params.get("motion", "none")
             if moment.get("layout") == "detail" and not lines:
@@ -502,7 +501,12 @@ def process(step, asset, params, prior, folder, progress):
                 )
                 moment["size"] = 25 if devanagari else 22
             # Attempts live under the same job. Publish each complete preview atomically.
-            preview = folder.parent / f"preview-{index}.mp4"
+            preview_root = (
+                folder
+                if params.get("feedbackScope") or params.get("personalize")
+                else folder.parent
+            )
+            preview = preview_root / f"preview-{index}.mp4"
             try:
                 edit = Edit(
                     **moment, ratio=params["ratio"], cues=lines, captions=captions
@@ -547,7 +551,7 @@ def process(step, asset, params, prior, folder, progress):
             if params.get("quality") == "studio":
                 from .inspection import review_posts
 
-                review_posts(drafts, transcript, params.get("vision"))
+                review_posts(drafts, transcript, params.get("vision"), src)
         return {
             "drafts": drafts,
             "skipped": limit - len(drafts),
@@ -584,7 +588,9 @@ def process(step, asset, params, prior, folder, progress):
         )
         updated["generatedCover"] = original.get("generatedCover", original.get("coverText", ""))
         try:
-            updated.update(thumbnail(src, original | updated, []))
+            from app.modules.clipping.publishing import retained
+
+            updated.update(thumbnail(src, original | updated, retained(edit, edit.get("cues", []))))
         except (OSError, ValueError, RuntimeError, cv2.error):
             logging.getLogger(__name__).warning("Saved preview has no cover", exc_info=True)
             updated["checks"].append("Cover unavailable. The video is ready to review.")

@@ -1,4 +1,10 @@
-import { AudienceTarget } from "./analytics";
+import { useClipAudience } from "./analytics";
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from "@studio/ui/shadcn/tabs";
 import { Button as Action } from "@studio/ui/shadcn/button";
 import { Disclosure } from "@studio/ui";
 import { Separator } from "@studio/ui/shadcn/separator";
@@ -8,6 +14,10 @@ import { useRef, useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router";
 import {
   Play,
+  Captions,
+  WandSparkles,
+  BrainCircuit,
+  ArrowRight,
   Scissors,
   Upload,
   Link2,
@@ -121,8 +131,9 @@ export function useOptions() {
     quality: "balanced",
     master: false,
     storyMode: false,
-    personalize: false,
-    destination: "",
+    personalize: true,
+    feedbackTarget: "auto",
+    destination: "auto",
     fresh: false,
     limit: Number(status?.settings.limit || 3),
     captions: true,
@@ -251,31 +262,276 @@ export function OptionsForm({
   const status = useStatus().data;
   const hasVision = visionAvailable(status, value.quality);
   const set = (patch: Partial<Options>) => change({ ...value, ...patch });
+  const [tab, setTab] = useState("setup");
+  const currentTab =
+    tab === "captions" && value.language === "off" ? "setup" : tab;
+  const watch = value.feedbackTarget !== "off";
+  const destination =
+    watch && value.feedbackTarget !== "auto"
+      ? value.feedbackTarget
+      : value.destination;
+  const audience = useClipAudience(destination);
+  const showWatch = watch && !!audience.selected && !audience.hint;
+  const review = value.personalize;
+  const summary = value.prompt.trim()
+    ? "Your topic takes priority"
+    : review && showWatch
+      ? "Your reviews + watch data"
+      : review
+        ? "Your reviews"
+        : showWatch
+          ? "Watch data"
+          : "Standard ranking";
+  const audienceSelect = (
+    <Select
+      label="Audience"
+      items={audience.items}
+      value={destination}
+      onChange={(destination) =>
+        set({ destination, feedbackTarget: watch ? "auto" : "off" })
+      }
+    />
+  );
   return (
-    <>
-      <section className="settings-block">
-        <h3>Recording</h3>
-        <div className="generate">
-          <Select
-            label="Processing"
-            items={[
-              ["fast", "Fast · skip deep analysis"],
-              ["balanced", "Balanced"],
-              ["studio", "Studio · in-depth"],
-            ]}
-            value={value.quality}
-            onChange={(quality) =>
-              set({
-                quality,
-                vision:
-                  quality === "studio" &&
-                  !!(status?.vision || status?.studioVision),
-                editorial: quality !== "fast" && !!status?.editorial,
-                speaker: quality !== "fast",
-                master: quality === "studio" && value.genre !== "Music",
-              })
-            }
-          />
+    <Tabs className="clip-tabs" value={currentTab} onValueChange={setTab}>
+      <TabsList aria-label="Clip settings sections">
+        <TabsTrigger value="setup">
+          <SlidersHorizontal />
+          Setup
+        </TabsTrigger>
+        {value.language !== "off" && (
+          <TabsTrigger value="captions">
+            <Captions />
+            Captions
+          </TabsTrigger>
+        )}
+        <TabsTrigger value="edit">
+          <WandSparkles />
+          Editing
+        </TabsTrigger>
+        <TabsTrigger value="learning">
+          <BrainCircuit />
+          Learning
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="setup">
+        <section className="settings-block">
+          <h3>Clip format</h3>
+          <div className="generate">
+            <OutputOptions value={value} set={set} />
+            <Select
+              label="Framing"
+              items={[
+                ["auto", "Automatic"],
+                ["stage", "Close-up + wide shot"],
+                ["fill", "Fill and crop"],
+                ["blur", "Blurred background"],
+                ["fit", "Fit full frame"],
+              ]}
+              value={value.framing}
+              onChange={(framing) =>
+                set({ framing, speaker: framing === "stage" || value.speaker })
+              }
+            />
+          </div>
+        </section>
+        <section className="settings-block">
+          <h3>Source &amp; audience</h3>
+          <div className="generate">
+            <Select
+              label="Processing"
+              items={[
+                ["fast", "Fast · skip deep analysis"],
+                ["balanced", "Balanced"],
+                ["studio", "Studio · in-depth"],
+              ]}
+              value={value.quality}
+              onChange={(quality) =>
+                set({
+                  quality,
+                  vision:
+                    quality === "studio" &&
+                    !!(status?.vision || status?.studioVision),
+                  editorial: quality !== "fast" && !!status?.editorial,
+                  speaker: quality !== "fast",
+                  master: quality === "studio" && value.genre !== "Music",
+                })
+              }
+            />
+            <Select
+              disabled={silent}
+              label="Content"
+              value={value.genre}
+              items={[
+                ["Auto", "Auto-detect"],
+                "Gaming",
+                "Challenge",
+                "Commentary",
+                "Interview",
+                "Podcast",
+                "Comedy",
+                "Sport",
+                "Demonstration",
+                "Music",
+              ]}
+              onChange={(genre) =>
+                genre === "Music"
+                  ? change(musicOptions(value))
+                  : set({
+                      genre,
+                      language:
+                        value.genre === "Music" ? "auto" : value.language,
+                    })
+              }
+            />
+            {value.genre !== "Music" && (
+              <Select
+                label="Spoken language"
+                value={value.language}
+                items={[
+                  ["auto", "Auto-detect"],
+                  ["en", "English"],
+                  ["hi", "Hindi · Enhanced"],
+                  ["off", "Visuals only"],
+                ]}
+                onChange={(language) =>
+                  set({
+                    language,
+                    master: language !== "off" && value.master,
+                    captionLanguage: ["en", "off"].includes(language)
+                      ? "source"
+                      : value.captionLanguage,
+                  })
+                }
+              />
+            )}
+            {audienceSelect}
+          </div>
+        </section>
+        <section className="settings-block">
+          <label>
+            {value.language === "off"
+              ? "Find a visual moment · optional"
+              : "Find a moment · optional"}
+            <Input
+              placeholder={
+                value.language === "off"
+                  ? "e.g. beach, ocean or sunset"
+                  : "e.g. The biggest surprise in the video"
+              }
+              maxLength={240}
+              value={value.prompt}
+              onChange={(e) => set({ prompt: e.target.value })}
+            />
+          </label>
+        </section>
+        <Action
+          variant="ghost"
+          type="button"
+          className="learning-summary"
+          onClick={() => setTab("learning")}
+        >
+          <BrainCircuit size={19} />
+          <span>
+            <strong>{summary}</strong>
+            <small>
+              {value.prompt.trim()
+                ? "Clear the topic to use automatic selection."
+                : watch && audience.hint
+                  ? audience.hint
+                  : showWatch && review
+                    ? "Watch results lead when consistent. Your reviews still count."
+                    : "Manage what guides clip selection."}
+            </small>
+          </span>
+          <ArrowRight size={16} />
+        </Action>
+      </TabsContent>
+      <TabsContent value="captions">
+        {value.language !== "off" && (
+          <section className="settings-block">
+            <h3>Subtitles</h3>
+            <div className="generate">
+              <Select
+                label="Captions"
+                items={[
+                  ["pop", "Animated words"],
+                  ["pulse", "Pulse on speech"],
+                  ["reveal", "Progressive reveal"],
+                  ["word", "Highlight words"],
+                  ["phrase", "Phrases"],
+                  ["off", "Off"],
+                ]}
+                value={
+                  !value.captions
+                    ? "off"
+                    : value.words
+                      ? value.motion && value.motion !== "none"
+                        ? value.motion
+                        : "word"
+                      : "phrase"
+                }
+                onChange={(v) =>
+                  set({
+                    motion: ["pop", "reveal", "pulse"].includes(v) ? v : "none",
+                    words: ["word", "pop", "pulse", "reveal"].includes(v),
+                    captions: v !== "off",
+                  })
+                }
+              />
+              {!corrected &&
+                value.language !== "off" &&
+                value.language !== "en" &&
+                value.captions && (
+                  <Select
+                    label="Caption language"
+                    value={value.captionLanguage}
+                    items={[
+                      ["source", "Original speech"],
+                      ["en", "English translation"],
+                      ["roman", "Roman Hindi · Hinglish"],
+                    ]}
+                    onChange={(captionLanguage) =>
+                      set({
+                        captionLanguage,
+                        storyMode: captionLanguage !== "en" && value.storyMode,
+                      })
+                    }
+                  />
+                )}
+              {value.language !== "off" && value.captions && (
+                <Select
+                  label="Caption style"
+                  items={captionThemes}
+                  value={value.theme}
+                  onChange={(theme) => set({ theme })}
+                />
+              )}
+            </div>
+            {value.captions && (
+              <CaptionSample
+                theme={value.theme}
+                motion={value.words ? value.motion : "none"}
+              />
+            )}
+          </section>
+        )}
+        {value.captions && value.captionLanguage === "en" && (
+          <p className="hint">
+            English captions are translated locally. Audio stays in the original
+            language. Review names and word timing.
+          </p>
+        )}
+        {value.captions && value.captionLanguage === "roman" && (
+          <p className="hint">
+            Converts Hindi script to Latin letters on this Mac. Check spellings
+            before export.
+          </p>
+        )}
+      </TabsContent>
+      <TabsContent value="edit">
+        <section className="settings-block">
+          <h3>Editing preferences</h3>
           {value.quality !== "fast" &&
             (value.editorial ||
               value.vision ||
@@ -285,183 +541,33 @@ export function OptionsForm({
                 onChange={(creator) => set({ creator })}
               />
             )}
-          <Select
-            disabled={silent}
-            label="Content"
-            value={value.genre}
-            items={[
-              ["Auto", "Auto-detect"],
-              "Gaming",
-              "Challenge",
-              "Commentary",
-              "Interview",
-              "Podcast",
-              "Comedy",
-              "Sport",
-              "Demonstration",
-              "Music",
-            ]}
-            onChange={(genre) =>
-              genre === "Music"
-                ? change(musicOptions(value))
-                : set({
-                    genre,
-                    language: value.genre === "Music" ? "auto" : value.language,
-                  })
-            }
-          />
-          {value.genre !== "Music" && (
-            <Select
-              label="Spoken language"
-              value={value.language}
-              items={[
-                ["auto", "Auto-detect"],
-                ["en", "English"],
-                ["hi", "Hindi · Enhanced"],
-                ["off", "Visuals only"],
-              ]}
-              onChange={(language) =>
-                set({
-                  language,
-                  master: language !== "off" && value.master,
-                  captionLanguage: ["en", "off"].includes(language)
-                    ? "source"
-                    : value.captionLanguage,
-                })
-              }
-            />
-          )}
-        </div>
-      </section>
-      <section className="settings-block">
-        <h3>Clip format</h3>
-        <div className="generate">
-          <OutputOptions value={value} set={set} />
-          <Select
-            label="Framing"
-            items={[
-              ["auto", "Automatic"],
-              ["stage", "Close-up + wide shot"],
-              ["fill", "Fill and crop"],
-              ["blur", "Blurred background"],
-              ["fit", "Fit full frame"],
-            ]}
-            value={value.framing}
-            onChange={(framing) =>
-              set({ framing, speaker: framing === "stage" || value.speaker })
-            }
-          />
-        </div>
-      </section>
-      {value.language !== "off" && (
-        <section className="settings-block">
-          <h3>Subtitles</h3>
-          <div className="generate">
-            <Select
-              label="Captions"
-              items={[
-                ["pop", "Animated words"],
-                ["pulse", "Pulse on speech"],
-                ["reveal", "Progressive reveal"],
-                ["word", "Highlight words"],
-                ["phrase", "Phrases"],
-                ["off", "Off"],
-              ]}
-              value={
-                !value.captions
-                  ? "off"
-                  : value.words
-                    ? value.motion && value.motion !== "none"
-                      ? value.motion
-                      : "word"
-                    : "phrase"
-              }
-              onChange={(v) =>
-                set({
-                  motion: ["pop", "reveal", "pulse"].includes(v) ? v : "none",
-                  words: ["word", "pop", "pulse", "reveal"].includes(v),
-                  captions: v !== "off",
-                })
-              }
-            />
-            {!corrected &&
-              value.language !== "off" &&
-              value.language !== "en" &&
-              value.captions && (
-                <Select
-                  label="Caption language"
-                  value={value.captionLanguage}
-                  items={[
-                    ["source", "Original speech"],
-                    ["en", "English translation"],
-                    ["roman", "Roman Hindi · Hinglish"],
-                  ]}
-                  onChange={(captionLanguage) =>
-                    set({
-                      captionLanguage,
-                      storyMode: captionLanguage !== "en" && value.storyMode,
-                    })
-                  }
-                />
-              )}
-            {value.language !== "off" && value.captions && (
-              <Select
-                label="Caption style"
-                items={captionThemes}
-                value={value.theme}
-                onChange={(theme) => set({ theme })}
+
+          {value.language !== "off" && value.captionLanguage !== "en" && (
+            <label className="switch">
+              Join interrupted stories
+              <Switch
+                checked={value.storyMode}
+                onCheckedChange={(storyMode) => set({ storyMode })}
               />
+            </label>
+          )}
+          {value.storyMode &&
+            value.language !== "off" &&
+            value.captionLanguage !== "en" && (
+              <p className="hint">
+                Reconnect delayed replies and cut repeated lines or subscription
+                requests. Restore any cut in Pacing.
+              </p>
             )}
-          </div>
-          {value.captions && (
-            <CaptionSample
-              theme={value.theme}
-              motion={value.words ? value.motion : "none"}
-            />
+          {value.language !== "off" && (
+            <label className="switch">
+              Balance speech volume
+              <Switch
+                checked={value.master}
+                onCheckedChange={(master) => set({ master })}
+              />
+            </label>
           )}
-        </section>
-      )}
-      {value.captions && value.captionLanguage === "en" && (
-        <p className="hint">
-          English captions are translated locally. Audio stays in the original
-          language. Review names and word timing.
-        </p>
-      )}
-      <section className="settings-block">
-        {value.captions && value.captionLanguage === "roman" && (
-          <p className="hint">
-            Converts Hindi script to Latin letters on this Mac. Check spellings
-            before export.
-          </p>
-        )}
-        <h3>Editing preferences</h3>
-        {value.language !== "off" && value.captionLanguage !== "en" && (
-          <label className="switch">
-            Join interrupted stories
-            <Switch
-              checked={value.storyMode}
-              onCheckedChange={(storyMode) => set({ storyMode })}
-            />
-          </label>
-        )}
-        {value.storyMode &&
-          value.language !== "off" &&
-          value.captionLanguage !== "en" && (
-            <p className="hint">
-              Reconnect delayed replies and cut repeated lines or subscription
-              requests. Restore any cut in Pacing.
-            </p>
-          )}
-        {value.language !== "off" && (
-          <label className="switch">
-            Balance speech volume
-            <Switch
-              checked={value.master}
-              onCheckedChange={(master) => set({ master })}
-            />
-          </label>
-        )}
-        <Disclosure title="Selection preferences">
           <label className="switch">
             Skip kept moments from this recording
             <Switch
@@ -469,111 +575,123 @@ export function OptionsForm({
               onCheckedChange={(fresh) => set({ fresh })}
             />
           </label>
-          <label className="switch">
-            Learn from Keep and Reject · use my preferences
-            <Switch
-              checked={value.personalize}
-              onCheckedChange={(personalize) =>
-                set({
-                  personalize,
-                  destination: personalize ? value.destination : "",
-                })
-              }
-            />
-          </label>
-          {value.personalize && (
-            <AudienceTarget
-              value={value.destination || ""}
-              change={(destination) => set({ destination })}
-            />
-          )}
-          <p className="hint">
-            Use your editorial choices and decisions from at least three other
-            recordings with this content setting and destination. Turn off to
-            skip both. Skipping kept moments is separate.
-          </p>
-        </Disclosure>
-        {value.language !== "off" && (
-          <label className="switch">
-            Trim long pauses and isolated fillers
-            <Switch
-              checked={value.tighten}
-              onCheckedChange={(tighten) => set({ tighten })}
-            />
-          </label>
-        )}
-        {value.genre === "Music" && (
-          <p className="hint">
-            Find highlights using movement and scene changes. Music links import
-            video only. Local uploads keep their audio.
-          </p>
-        )}
-        {value.language !== "off" && value.genre !== "Sport" && (
-          <label className="switch">
-            Local editorial review{" "}
-            {status?.editorial
-              ? "· titles & social captions"
-              : "· see Settings → Connectors"}
-            <Switch
-              disabled={value.quality === "fast" || !status?.editorial}
-              checked={value.editorial}
-              onCheckedChange={(editorial) => set({ editorial })}
-            />
-          </label>
-        )}
-        {["hi", "auto"].includes(value.language) && status?.hindi && (
-          <label>
-            Hindi & Hinglish names · separate with commas
-            <Input
-              maxLength={240}
-              placeholder="e.g. Riya, कीक्सी=Kixy, रील=Reel"
-              value={value.vocabulary}
-              onChange={(e) => set({ vocabulary: e.target.value })}
-            />
-          </label>
-        )}
-        {["Auto", "Interview", "Podcast"].includes(value.genre) &&
-          ["auto", "stage", "fill"].includes(value.framing) &&
-          value.ratio === "9:16" && (
+          {value.language !== "off" && (
             <label className="switch">
-              Follow the speaker{" "}
+              Trim long pauses and isolated fillers
               <Switch
-                disabled={value.quality === "fast"}
-                checked={value.speaker && value.quality !== "fast"}
-                onCheckedChange={(speaker) => set({ speaker })}
+                checked={value.tighten}
+                onCheckedChange={(tighten) => set({ tighten })}
               />
             </label>
           )}
-        <label className="switch">
-          Analyze scenes locally ·{" "}
-          {hasVision
-            ? value.quality === "studio" && status?.studioVision
-              ? "Qwen3 VL"
-              : "SmolVLM"
-            : "model unavailable"}
-          <Switch
-            disabled={value.quality === "fast" || !hasVision}
-            checked={!!value.vision}
-            onCheckedChange={(vision) => set({ vision })}
-          />
-        </label>
-        <label>
-          {value.language === "off"
-            ? "Find a visual moment · optional"
-            : "Find a moment · optional"}
-          <Input
-            placeholder={
-              value.language === "off"
-                ? "e.g. beach, ocean or sunset"
-                : "e.g. How the founder landed the first customer"
-            }
-            maxLength={240}
-            value={value.prompt}
-            onChange={(e) => set({ prompt: e.target.value })}
-          />
-        </label>
-      </section>
-    </>
+          {value.genre === "Music" && (
+            <p className="hint">
+              Find highlights using movement and scene changes. Music links
+              import video only. Local uploads keep their audio.
+            </p>
+          )}
+          {value.language !== "off" && value.genre !== "Sport" && (
+            <label className="switch">
+              Local editorial review{" "}
+              {status?.editorial
+                ? "· titles & social captions"
+                : "· see Settings → Connectors"}
+              <Switch
+                disabled={value.quality === "fast" || !status?.editorial}
+                checked={value.editorial}
+                onCheckedChange={(editorial) => set({ editorial })}
+              />
+            </label>
+          )}
+          {["hi", "auto"].includes(value.language) && status?.hindi && (
+            <label>
+              Hindi & Hinglish names · separate with commas
+              <Input
+                maxLength={240}
+                placeholder="e.g. Riya, कीक्सी=Kixy, रील=Reel"
+                value={value.vocabulary}
+                onChange={(e) => set({ vocabulary: e.target.value })}
+              />
+            </label>
+          )}
+          {["Auto", "Interview", "Podcast"].includes(value.genre) &&
+            ["auto", "stage", "fill"].includes(value.framing) &&
+            value.ratio === "9:16" && (
+              <label className="switch">
+                Follow the speaker{" "}
+                <Switch
+                  disabled={value.quality === "fast"}
+                  checked={value.speaker && value.quality !== "fast"}
+                  onCheckedChange={(speaker) => set({ speaker })}
+                />
+              </label>
+            )}
+          <label className="switch">
+            Analyze scenes locally ·{" "}
+            {hasVision
+              ? value.quality === "studio" && status?.studioVision
+                ? "Qwen3 VL"
+                : "SmolVLM"
+              : "model unavailable"}
+            <Switch
+              disabled={value.quality === "fast" || !hasVision}
+              checked={!!value.vision}
+              onCheckedChange={(vision) => set({ vision })}
+            />
+          </label>
+        </section>
+      </TabsContent>
+      <TabsContent value="learning">
+        <section className="settings-block clip-learning">
+          <h3>What guides your clips?</h3>
+          {audienceSelect}
+          <p className="hint">
+            {audience.hint ||
+              "Only this account’s history is used. Nothing is posted."}
+          </p>
+          <label className="switch">
+            <span>
+              <strong>Your reviews</strong>
+              <small>
+                Keep one clip and reject another from the same run. After 12
+                matching recordings, Studio tests a local model against the
+                usual order.
+              </small>
+            </span>
+            <Switch
+              aria-label="Your reviews"
+              checked={review}
+              onCheckedChange={(personalize) => set({ personalize })}
+            />
+          </label>
+          <label className="switch">
+            <span>
+              <strong>Watch data</strong>
+              <small>
+                After six comparable posts, Studio gives more weight to openings
+                or layouts that hold attention. Your reviews guide selection
+                while evidence builds.
+              </small>
+            </span>
+            <Switch
+              aria-label="Watch data"
+              checked={watch}
+              onCheckedChange={(on) =>
+                set({ destination, feedbackTarget: on ? "auto" : "off" })
+              }
+            />
+          </label>
+          <p className="learning-note" aria-live="polite">
+            {summary}.{" "}
+            {value.prompt.trim()
+              ? "Clear the topic in Setup to use automatic selection."
+              : review && showWatch
+                ? "Watch results and reviews only apply to this audience."
+                : "You can change this for each run."}
+          </p>
+        </section>
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -619,20 +737,16 @@ export function ClipSettings({
   return (
     <Modal
       title="Clip settings"
+      busy={busy}
       close={() => {
         if (!busy) close();
       }}
     >
-      {status?.niche && (
-        <p className="hint">
-          Editing for <strong>{status.niche.name}</strong> ·{" "}
-          {status.niche.profile.objective} · Profile v{status.niche.version}
-        </p>
-      )}
+      {status?.niche && <span className="clip-badge">{status.niche.name}</span>}
       {source && (
-        <p className="clip-input-name" title={source}>
+        <span className="clip-source" title={source}>
           {source}
-        </p>
+        </span>
       )}
       {silent && (
         <p>

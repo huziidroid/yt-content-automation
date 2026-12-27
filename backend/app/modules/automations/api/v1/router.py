@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, Field, SecretStr
 from sqlalchemy import select
 
-from app.core.db import DATA, Session, now
+from app.core.db import DATA, INBOX, Session, niche_id, now
 from app.modules.assets.public import Asset
 from app.modules.automations import accounts
 from app.modules.automations.publishers import digest
@@ -291,6 +291,18 @@ def publish(did: str, body: Publish):
         source_params = (
             source_job.params or {} if source_job and source_job.project == project.id else {}
         )
+        from app.modules.analytics.feedback import control_group, publication_context
+
+        context = (
+            publication_context(
+                source_params,
+                (source_job.result or {}).get("rankLanguage")
+                or (source_job.result or {}).get("spoken"),
+                draft.info,
+            )
+            if source_params
+            else None
+        )
         export = submit(
             db, project.id, "export", {"revision": revision.id, "asset": asset.id}, revision.id
         )
@@ -367,10 +379,14 @@ def publish(did: str, body: Publish):
                 if not slots:
                     raise HTTPException(409, "Set posting days and time in Automations first.")
                 at = next_slot(Slots(**slots), created, {stamp for _, stamp in active})
-            from app.modules.niches.public import Account
-
-            binding = db.scalar(
-                select(Account.id).filter_by(platform=platform, external_id=target.account)
+            binding = accounts.binding(db, platform, target.account)
+            if niche_id() != INBOX and not binding:
+                raise HTTPException(409, "The destination changed. Check Connectors and try again.")
+            pin = source_params.get("feedbackScope") or {}
+            same_audience = (
+                source_params.get("destination") in ("", binding)
+                and pin.get("account", binding) == binding
+                and pin.get("owner", niche_id()) == niche_id()
             )
             params = target.model_dump() | dict(
                 approval=approval,
@@ -395,11 +411,16 @@ def publish(did: str, body: Publish):
                     )
                 }
                 | {
+                    "context": context if same_audience else None,
+                    "trial": (
+                        "Without watch feedback"
+                        if control_group(asset.digest)
+                        else "Feedback eligible"
+                    )
+                    if context and same_audience and pin.get("account") == binding
+                    else None,
                     "briefVersion": (source_params.get("brief") or {}).get("version"),
                     "format": source_params.get("genre", "Auto"),
-                    "preferences": (source_params.get("reviewHistory") or {}).get(
-                        "creatorRules", []
-                    ),
                 },
                 reviewed=body.reviewed,
                 reviewedFast=draft.info.get("fastCaptions", 0) if flagged and body.reviewed else 0,

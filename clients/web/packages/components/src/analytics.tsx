@@ -99,6 +99,8 @@ type Account = {
   checked?: string;
   syncing: boolean;
   generation: string;
+  watchAllowed?: boolean;
+  feedback?: { minimum: number; recordings: number; active: boolean };
 };
 type Metrics = Record<string, number | string | number[][] | undefined>;
 type Post = {
@@ -560,6 +562,73 @@ export function ReportConnections() {
     </>
   );
 }
+export function useClipAudience(value: string) {
+  const query = useData<{ accounts: Account[] }>(
+    "/analytics?connections_only=true",
+  );
+  const accounts = query.data?.accounts || [];
+  const single = accounts.length === 1 ? accounts[0] : undefined;
+  const selected =
+    value === "auto" ? single : accounts.find((a) => a.id === value);
+  const missing = value !== "auto" && value !== "" && !selected;
+  const items: [string, string][] = [
+    ["auto", single ? single.name : "Auto · niche only"],
+    ["", "Niche only"],
+    ...accounts.map((a): [string, string] => [
+      a.id,
+      platform[a.platform] + " · " + a.name,
+    ]),
+  ];
+  if (missing) items.push([value, "Account unavailable"]);
+  const hint = query.error
+    ? "Couldn’t load accounts. Check Settings → Connectors."
+    : !query.data
+      ? "Checking connected accounts…"
+      : missing
+        ? "Choose another audience. This account is no longer connected."
+        : !selected
+          ? accounts.length
+            ? "Select a platform account to include its watch data."
+            : "Connect an account to include watch data."
+          : !selected.enabled || selected.status !== "ready"
+            ? "Watch data is unavailable. Check Analytics access in Connectors."
+            : selected.watchAllowed === false
+              ? "YouTube reports are available. Ranking needs YouTube approval."
+              : "";
+  return { items, hint, selected };
+}
+
+function LearningStatus({ item }: { item: Account }) {
+  if (item.watchAllowed === false && item.enabled)
+    return (
+      <p className="hint">
+        Reporting only · YouTube approval is required to learn from watch data.
+      </p>
+    );
+  const state = item.feedback;
+  if (!state) return null;
+  const metric =
+    item.platform === "youtube"
+      ? "average percentage viewed"
+      : "average watch time";
+  return (
+    <div className="feedback-status">
+      <SlidersHorizontal size={14} />
+      <span>
+        Local feedback ·{" "}
+        {state.active
+          ? "Pattern found"
+          : state.recordings >= state.minimum
+            ? "No consistent pattern"
+            : state.recordings + " of " + state.minimum + " recordings"}
+      </span>
+      <Help
+        label={"automatic feedback for " + item.name}
+      >{`Studio compares ${metric} around day three for new clips with 100+ views from six different recordings. Progress shows the largest group with matching settings. When an opening or layout consistently performs better, Studio can promote it ahead of higher-rated clips. Your explicit rules still apply. One in five recordings skips watch feedback for comparison. Pause reports to stop.`}</Help>
+    </div>
+  );
+}
+
 export function AudienceTarget({
   value,
   change,
@@ -639,8 +708,9 @@ function Preferences({
         </div>
         {error && <Problem message={error} />}
         <p className="hint">
-          In Get Clips, turn on <strong>Learn from Keep and Reject</strong> and
-          match both settings above. Choose Auto for auto-detected content.
+          In Clip settings, match the audience and content above. Leave{" "}
+          <strong>Your reviews</strong> on under Learning. Eligible watch
+          results carry more weight than review preferences.
         </p>
         {choices.map(([code, title, description]) => (
           <label key={code} className="row spread report-rule">
@@ -937,6 +1007,7 @@ function PostDetails({
           <Disclosure title="Studio edit details">
             <p>
               {[
+                d.editorial.trial,
                 d.editorial.genre,
                 d.editorial.layout,
                 d.editorial.theme,
@@ -1167,6 +1238,7 @@ function PlatformSummary({
       <Card className="report-panel compact-account flex-row">
         <AccountLabel item={item} />
         <ReportStatus item={item} />
+        <LearningStatus item={item} />
         <Link className="textlink" to={"/analytics?account=" + item.id}>
           {platform[item.platform]} reports <ChevronRight size={16} />
         </Link>
@@ -1178,6 +1250,7 @@ function PlatformSummary({
         <AccountLabel item={item} />
         <ReportStatus item={item} />
       </div>
+      <LearningStatus item={item} />
       {!item.enabled ? (
         <CardDescription>{reportHint(item)}</CardDescription>
       ) : (
@@ -1440,6 +1513,7 @@ function DashboardView() {
                 <AccountLabel item={item} />
                 <ReportStatus item={item} />
               </div>
+              <LearningStatus item={item} />
               <div className="report-tools">
                 <div className="row">
                   <Clock3 size={16} />
@@ -1594,8 +1668,9 @@ function DashboardView() {
         </Tabs>
       )}
       <p className="row hint">
-        <LockKeyhole size={14} /> Reports stay in this niche. Only your choices
-        guide future clips.
+        <LockKeyhole size={14} /> Reports stay in this niche. Get Clips uses one
+        account at a time. Manage reviews and watch data in Clip settings →
+        Learning.
       </p>
       {current && selected && !preferences && (
         <PostDetails

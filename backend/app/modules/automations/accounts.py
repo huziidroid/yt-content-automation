@@ -122,6 +122,13 @@ def find(items, identifier):
     return next((item for item in items if item["id"] == identifier), None)
 
 
+def binding(db, platform, identifier):
+    """Identify the specific connection approved in this workspace."""
+    return db.scalar(
+        select(Account.id).filter_by(niche_id=niche_id(), platform=platform, external_id=identifier)
+    )
+
+
 def youtube(env):
     from google_auth_oauthlib.flow import InstalledAppFlow
 

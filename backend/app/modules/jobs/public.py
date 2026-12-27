@@ -87,6 +87,8 @@ def submit(db, project, kind, params, key=None):
         from app.modules.clipping.preferences import freeze
 
         params = params | {"reviewHistory": freeze(db, params)}
+        if params.get("personalize"):
+            params["rankBefore"] = now().isoformat()
     key = f"{project}/{kind}/{key or uid()}"
     statement = (
         insert(Job)

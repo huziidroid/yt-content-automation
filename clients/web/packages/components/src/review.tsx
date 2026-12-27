@@ -143,7 +143,8 @@ export function Review() {
   ];
   const selected = runs.includes(previous) ? previous : latest;
   const run = p.drafts.filter((d) => d.job === selected);
-  const skipped = p.jobs.find((j) => j.id === selected)?.result?.skipped;
+  const { skipped, localRanker, rankLanguage, watchTieBreak, watchRanking } =
+    p.jobs.find((j) => j.id === selected)?.result ?? {};
   const recommendations =
     p.jobs
       .flatMap((j) => (j.result?.ranking ? [j.result.ranking] : []))
@@ -448,6 +449,33 @@ export function Review() {
               />
             )}
           </div>
+          {watchTieBreak && (
+            <p className="hint">
+              <strong>Watch data</strong> broke a close tie for this audience.
+            </p>
+          )}
+          {watchRanking?.ready && (
+            <p className="hint">
+              <strong>Watch data · </strong>
+              {watchRanking.changed
+                ? "This audience’s watch history changed the order of the clips."
+                : "Watch data didn’t change the order."}
+            </p>
+          )}
+          {localRanker && !watchTieBreak && !watchRanking?.changed && (
+            <p className="hint">
+              <strong>Local ranking · </strong>
+              {rankLanguage === "auto"
+                ? "Language unclear. Choose a spoken language in Clip settings to use your local model."
+                : localRanker.changed
+                  ? "Your reviews moved a closely matched clip up the list."
+                  : localRanker.ready
+                    ? "Your model kept its original order."
+                    : localRanker.recordings < localRanker.minimum
+                      ? `${localRanker.recordings} of ${localRanker.minimum} matching recordings before this run. Keep and reject different clips from the same recording to teach Studio.`
+                      : "Standard order kept. The model needs to match three of your last four choices and outperform the usual order."}
+            </p>
+          )}
           {!!skipped && (
             <p>
               Skipped {skipped} {skipped === 1 ? "moment" : "moments"} with

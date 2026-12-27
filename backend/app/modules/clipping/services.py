@@ -2,6 +2,7 @@
 
 import re
 from bisect import bisect_right
+from itertools import product
 
 from app.modules.captions.public import confidence_of
 from app.modules.captions.public import unreliable as unreliable_cues
@@ -10,7 +11,7 @@ from app.modules.reframing.public import framing
 from . import narrative, program, strategy
 from .hooks import compare
 from .quality import assess, guest_column, publishable
-from .story import arc, boundary, openings, sentence_end, visual
+from .story import arc, boundary, demonstration_end, openings, sentence_end, visual
 
 
 def stable_pair(frames):
@@ -42,7 +43,7 @@ def shortlist(results, limit):
     picks, stories = [], []
     pending = [(c, 0.0) for c in results]
     while pending and len(picks) < limit:
-        pending.sort(key=lambda item: item[1] - item[0]["score"])
+        pending.sort(key=lambda item: (bool(item[0].get("checks")), item[1] - item[0]["score"]))
         for index, (chosen, _) in enumerate(pending):
             if not repeated_story(chosen["passage"], stories):
                 break
@@ -51,10 +52,12 @@ def shortlist(results, limit):
         picks.append(chosen)
         remaining = []
         for other, penalty in pending[index + 1 :]:
-            if min(other["end"], chosen["end"]) - max(other["start"], chosen["start"]) > 2:
+            if min(other["end"], chosen["end"]) > max(other["start"], chosen["start"]):
                 continue
             if chosen.get("payoff") and chosen["payoff"] == other.get("payoff"):
                 continue
+            if chosen.get("strategy") and abs(chosen["start"] - other["start"]) < 90:
+                penalty = max(penalty, 8)
             if chosen.get("chapter") and other.get("chapter") == chosen["chapter"]:
                 penalty = max(penalty, 5)
             if "_vector" in chosen and "_vector" in other:
@@ -65,6 +68,16 @@ def shortlist(results, limit):
             remaining.append((other, penalty))
         pending = remaining
     return picks
+
+
+def picture_end(frames, duration):
+    """Ignore sustained black at the end, even if audio or the final subtitle continues."""
+    stop = len(frames)
+    while stop and frames[stop - 1].get("black"):
+        stop -= 1
+    if stop >= 8 and len(frames) - stop >= 3:
+        return min(duration, stop)
+    return duration
 
 
 def rank(frames, cues, duration, params, describe=None):
@@ -96,8 +109,12 @@ def rank(frames, cues, duration, params, describe=None):
         ):
             kind = "Gaming"
     profile_kind = strategy.strategy(kind, brief)
-    chapters, chapter_index = program.topics(cues)
     studio = params.get("quality") == "studio"
+    if studio and profile_kind and (end_of_picture := picture_end(frames, duration)) < duration:
+        duration = end_of_picture
+        frames = frames[: int(duration)]
+        cues = [c | {"end": min(c["end"], duration)} for c in cues if c["start"] < duration]
+    chapters, chapter_index = program.topics(cues)
     story_mode = params.get("storyMode", False)
     topic = params.get("prompt", "").strip()
     if topic and not describe and not cues and not any(f.get("labels") for f in frames):
@@ -106,7 +123,13 @@ def rank(frames, cues, duration, params, describe=None):
         )
     arcs = {}
     if cues:
-        for i, cue in enumerate(cues):
+        # Give short complete plays a chance before long windows suppress them.
+        lengths = [length]
+        if studio and profile_kind and length >= 35 and not story_mode:
+            lengths.append(round(length * (0.38 if profile_kind == "Gaming" else 0.6)))
+        seen_windows = set()
+        for i, target in product(range(len(cues)), lengths):
+            cue = cues[i]
             prior = cues[i - 1] if i else None
             start = max(0, cue["start"] - 0.15)
             if prior:
@@ -114,7 +137,12 @@ def rank(frames, cues, duration, params, describe=None):
             clean = not prior or sentence_end(prior["text"]) or start - prior["end"] > 0.25
             if not clean and i % 3:
                 continue
-            group = boundary(cues, i, length)
+            group = boundary(cues, i, target)
+            if studio and profile_kind == "Technology" and not story_mode and not topic:
+                group = demonstration_end(group)
+            if (i, len(group)) in seen_windows:
+                continue
+            seen_windows.add((i, len(group)))
             cuts = []
             if story_mode:
                 joined = program.rejoin(cues, i, group, length, frames)
@@ -503,6 +531,7 @@ def rank(frames, cues, duration, params, describe=None):
     for c in results:
         delta = adjust(c, params.get("creatorRules", [])) if params.get("personalize") else 0
         if delta:
+            c["ruleBonus"] = delta
             c["score"] = min(100, max(0, c["score"] + delta))
             c["reason"] += f" Your editorial preferences {delta:+d}."
     if params.get("quality") == "studio":
@@ -519,6 +548,11 @@ def rank(frames, cues, duration, params, describe=None):
         budget = max(budget, limit + (6 if kind == "Gaming" else 2))
     if profile_kind and deep:
         budget = max(budget, 9)
+    # A spare contender must not increase the vision or local model budget.
+    if kind in params.get("extraGenres", ()):
+        limit += 1
+        if not describe and not deep:
+            budget = max(budget, limit)
     top = shortlist(results, budget)
     if profile_kind == "Gaming":
         # Rules may appear much earlier than the decisive play. Keep them separate from clip speech.
@@ -565,7 +599,7 @@ def rank(frames, cues, duration, params, describe=None):
             if studio and kind == "Gaming" and c["passage"] and c.get("observation"):
                 # Combat is optional. Tutorials and builds can have a payoff too.
                 observation = c["observation"]
-                if re.search(
+                if not strategy.mechanic_score(c["passage"]) and re.search(
                     r"\b(?:crafting table|inventory|menu|crafting screen)\b", observation, re.I
                 ):
                     c["score"] = max(0, c["score"] - 14)
@@ -608,6 +642,7 @@ def rank(frames, cues, duration, params, describe=None):
         if profile_kind:
             for c in top:
                 strategy.verify(c, profile_kind)
+                c["strategy"] = profile_kind
             # On equal evidence prefer the more concise cut, preserving the original sequence.
             top.sort(key=lambda c: c["end"] - c["start"])
         top = shortlist(top, limit)

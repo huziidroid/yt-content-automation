@@ -1,4 +1,4 @@
-"""Local publication identities and per-account read grants. No platform data in ranking."""
+"""Local publication identities and per-account read grants. Native reports stay inside analytics."""
 
 from sqlalchemy import Boolean, DateTime, Integer, String, delete, select, update
 from sqlalchemy.dialects.postgresql import JSONB

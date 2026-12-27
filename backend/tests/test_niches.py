@@ -86,6 +86,63 @@ def headers(owner):
     return {"X-Studio-Niche": owner}
 
 
+def test_concurrent_clip_requests_match_only_same_project_settings(studio, monkeypatch):
+    client, gaming, tech = studio
+    monkeypatch.setattr("app.modules.projects.api.v1.router.ready", lambda asset: True)
+
+    def project(owner):
+        with db.workspace(owner), db.Session.begin() as session:
+            asset = Asset(name="test.mp4", digest="a" * 64, size=10)
+            session.add(asset)
+            session.flush()
+            p = Project(title="Test", asset=asset.id)
+            session.add(p)
+            session.flush()
+            return p.id
+
+    def start(owner, pid, **options):
+        response = client.post(
+            f"/api/v1/projects/{pid}/clip?key={uuid4().hex}", headers=headers(owner), json=options
+        )
+        response.raise_for_status()
+        return response.json()["id"]
+
+    a, b = project(gaming), project(tech)
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(lambda _: start(gaming, a), range(2))
+    assert first == second
+    assert start(gaming, a, length=30) != first
+    assert start(tech, b) != first
+    assert start(gaming, a) == first
+
+
+def test_same_link_and_request_key_are_independent_per_niche(studio):
+    client, gaming, tech = studio
+    destinations = {}
+    for owner in (gaming, tech):
+        with db.workspace(owner), db.Session.begin() as session:
+            accounts.save_profiles(session, "youtube", [{"id": owner, "name": "Same display name"}])
+            destinations[owner] = session.scalar(select(Account.id).filter_by(platform="youtube"))
+
+    def start(owner):
+        result = client.post(
+            "/api/v1/projects/from-link?key=identical",
+            json={"url": "https://youtu.be/_I6PC3moHQw", "options": {"quality": "studio"}},
+            headers=headers(owner),
+        )
+        result.raise_for_status()
+        return result.json()
+
+    with ThreadPoolExecutor(4) as pool:
+        jobs = list(pool.map(start, [gaming, tech] * 5))
+    assert len({job["project"] for job in jobs}) == len({job["id"] for job in jobs}) == 2
+    for index, owner in enumerate((gaming, tech)):
+        with db.workspace(owner), db.Session() as session:
+            job = session.get(Job, jobs[index]["id"])
+            assert job.params["generate"]["destination"] == destinations[owner]
+            assert session.get(Job, jobs[1 - index]["id"]) is None
+
+
 def test_workspace_isolation(studio, tmp_path):
     client, a, b = studio
     root = "/api/v1"

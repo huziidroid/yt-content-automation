@@ -48,9 +48,13 @@ PROMO = re.compile(
 
 
 def promo_card(image):
-    """Check for a call to action on the storyboard. Discard the recognized text."""
+    return any(PROMO.search(line) for line in screen_text(image))
+
+
+def screen_text(image, *, accurate=False):
+    """Transient local OCR. Never persist the recognized screen text."""
     if sys.platform != "darwin":
-        return False
+        return []
     import cv2
     import Foundation
     import objc
@@ -58,25 +62,26 @@ def promo_card(image):
 
     with objc.autorelease_pool():
         height, width = image.shape[:2]
-        if width > 720:
+        if width > 720 and not accurate:
             image = cv2.resize(image, (720, round(height * 720 / width)))
         encoded, jpeg = cv2.imencode(".jpg", image)
         if not encoded:
-            return False
+            return []
         data = Foundation.NSData.dataWithBytes_length_(jpeg.tobytes(), len(jpeg))
         opts = Foundation.NSDictionary.dictionary()
         handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, opts)
         request = Vision.VNRecognizeTextRequest.alloc().init()
-        request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelFast)
+        if not accurate:
+            request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelFast)
         request.setUsesLanguageCorrection_(False)
         ok, _ = handler.performRequests_error_([request], None)
         if not ok:
-            return False
-        return any(
-            PROMO.search(str(candidate.string()))
+            return []
+        return [
+            str(candidate.string())
             for line in request.results()
             for candidate in line.topCandidates_(1)
-        )
+        ]
 
 
 def frames_at(moment, frames=None):

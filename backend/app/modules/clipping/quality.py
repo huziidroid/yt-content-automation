@@ -317,18 +317,32 @@ def finish(moment, frames, info, options):
         and options.get("brief", {}).get("category") in ("Gaming", "Technology")
     ):
         game = moment["genre"] == "Gaming"
-        plan = None if game else shot_centers(portion, times)
-        moment.update(
-            layout="detail" if options.get("captions") else "stage",
-            position="middle",
-            size=15,
-            pushIn=False,
-            x=plan[0] if plan else 50,
-            focus=plan[1] if plan else [],
-            note="Action above the full game and facecam"
-            if game
-            else "Enlarged detail above the complete screen",
-        )
+        # Only split the picture for a distinct, persistent reaction camera.
+        # Keep controls, text and product edges visible in a single full-width shot.
+        if moment["layout"] != "reaction":
+            plan = None if game else shot_centers(portion, times)
+            screen = re.search(
+                r"\b(menu|interface|inventory|settings|text|document|scoreboard|diagram)\b",
+                moment.get("observation") or "",
+                re.I,
+            )
+            layout = "action"
+            if screen or (not game and not moment.get("observation")):
+                layout = "blur"
+            elif plan:
+                layout = "fill"
+            elif moment.get("darkScene"):
+                layout = "night"
+            moment.update(
+                layout=layout,
+                x=plan[0] if plan and layout == "fill" else 50,
+                focus=plan[1] if plan and layout == "fill" else [],
+                position="lower",
+                note="Keep the entire screen visible"
+                if layout == "blur"
+                else "Follow the subject in a single view",
+            )
+        moment.update(size=16, pushIn=False)
     if moment.get("review", "").endswith("check context"):
         checks.append("The local editor flagged missing context.")
     moment["outputSeconds"] = round(

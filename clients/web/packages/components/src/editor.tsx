@@ -1183,6 +1183,17 @@ function Workspace({
                   dir="auto"
                   className={"caption " + edit.position}
                   style={{
+                    bottom:
+                      edit.ratio === "9:16" &&
+                      edit.position === "lower" &&
+                      edit.captions === "word" &&
+                      edit.motion !== "none"
+                        ? edit.layout === "action"
+                          ? "11.5%"
+                          : edit.layout === "blur"
+                            ? "19%"
+                            : undefined
+                        : undefined,
                     fontFamily: {
                       classic: "Arial",
                       impact: "Arial Black",

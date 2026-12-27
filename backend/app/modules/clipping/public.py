@@ -4,6 +4,10 @@ from sqlalchemy.orm import mapped_column as col
 
 from app.core.db import Base, Scoped
 
+from .headlines import terms as headline_terms
+
+__all__ = ["Draft", "headline_terms"]
+
 
 class Draft(Scoped, Base):
     __tablename__ = "drafts"

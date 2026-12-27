@@ -30,15 +30,9 @@ def snapshot(db, options):
     settings = options.model_dump()
     if niche_id() == INBOX:
         return settings
-    if settings.get("destination"):
-        from fastapi import HTTPException
+    from app.modules.analytics.feedback import pin_audience
 
-        from app.modules.niches.public import Account
-
-        if not db.get(Account, settings["destination"]):
-            raise HTTPException(404, "Select a connected account in this niche.")
-    if not settings.get("personalize"):
-        settings["destination"] = ""
+    pin_audience(db, settings)
     niche = db.get(Niche, niche_id())
     if "language" not in options.model_fields_set:
         settings["language"] = niche.profile.get("language", "auto")
